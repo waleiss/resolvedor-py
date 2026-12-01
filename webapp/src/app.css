@@ -56,3 +56,19 @@
   --depth: 0;
   --noise: 0;
 }
+
+.tutor-surface {
+  color-scheme: light;
+}
+
+.tutor-surface input:-webkit-autofill,
+.tutor-surface input:-webkit-autofill:hover,
+.tutor-surface input:-webkit-autofill:focus,
+.tutor-surface textarea:-webkit-autofill,
+.tutor-surface select:-webkit-autofill {
+  -webkit-box-shadow: 0 0 0 1000px #ffffff inset !important;
+  box-shadow: 0 0 0 1000px #ffffff inset !important;
+  -webkit-text-fill-color: #0f172a !important;
+  caret-color: #0f172a !important;
+  transition: background-color 9999s ease-out 0s;
+}

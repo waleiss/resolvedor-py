@@ -1,9 +1,22 @@
 <script lang="ts">
+import { replace } from 'svelte-spa-router';
+import { authStore } from './authStore';
+
 interface Props {
   challengeLabel?: string;
 }
 
 let { challengeLabel = '' }: Props = $props();
+
+const firstName = $derived.by(() => {
+  const name = ($authStore?.name ?? '').trim();
+  return name ? name.split(/\s+/)[0] : 'Conta';
+});
+
+function handleLogout() {
+  authStore.logout();
+  replace('/login');
+}
 </script>
 
 <header
@@ -39,7 +52,7 @@ let { challengeLabel = '' }: Props = $props();
     </div>
   {/if}
 
-  <nav aria-label="Navegação e status dos agentes" class="flex flex-wrap items-center gap-3">
+  <nav aria-label="Navegação e status dos agentes" class="flex flex-wrap items-center gap-2.5">
     <a
       href="#/metricas"
       class="inline-flex items-center gap-[6px] rounded-full bg-[#f1f5f9] border border-[#cbd5e1] px-[12px] py-[6px] text-[12px] leading-[16px] font-semibold text-[#1e293b] transition-colors duration-150 hover:bg-[#e2e8f0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563eb] focus-visible:ring-offset-2"
@@ -61,5 +74,24 @@ let { challengeLabel = '' }: Props = $props();
       <span class="size-[8px] rounded-full bg-[#10b981] shrink-0" aria-hidden="true"></span>
       <span>Agente Guia (Dicas)</span>
     </span>
+
+    {#if $authStore}
+      <a
+        href="#/configuracoes"
+        title="Configurações da conta"
+        class="inline-flex items-center gap-[6px] rounded-full bg-white border border-[#cbd5e1] px-[12px] py-[6px] text-[12px] leading-[16px] font-semibold text-[#1e293b] transition-colors duration-150 hover:bg-[#f8fafc] hover:border-[#94a3b8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563eb] focus-visible:ring-offset-2"
+      >
+        <span aria-hidden="true">⚙️</span>
+        <span>{firstName}</span>
+      </a>
+
+      <button
+        type="button"
+        onclick={handleLogout}
+        class="inline-flex items-center rounded-full bg-transparent hover:bg-[#fff1f2] border border-transparent hover:border-[#fecdd3] px-[10px] py-[6px] text-[12px] leading-[16px] font-medium text-[#64748b] hover:text-[#be123c] transition-colors cursor-pointer"
+      >
+        Sair
+      </button>
+    {/if}
   </nav>
 </header>

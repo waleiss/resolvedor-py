@@ -201,6 +201,8 @@ All UI copy on TutorIA screens uses **Inter** (`400`, `500`, `600`, `700`), with
 - **FloatingGuideChat**: Bottom-right `#059669` pill launcher (`Agente Guia (Chat)`) that toggles the `384px` emerald-headed chat panel with hint counter badge, conversation bubbles, quick-hint chips (`Por onde começar?`, `Dica`), and message composer.
 - **ProblemBankModal / ManualProblemModal**: Light-themed Figma-styled overlays allowing learners to browse/filter/select challenges from `/problems` or compose custom logical arguments without cluttering the clean Screen 02 workspace.
 - **Footer**: Persistent bottom bar rendered across all routes (`TutorIA • Sistema Tutor Multiagente • Projeto da disciplina de IA — Mestrado` + quick links `Início`, `Prática`, `Dashboard`), styled in white `#FFFFFF` with `#E2E8F0` top border on TutorIA screens and automatically adapted to the dark `logica` theme on legacy views.
+- **AuthCard (Login / Cadastro)**: Centered `max-w-[440px]` white card (`rounded-[16px]`, `#E2E8F0` border, `#F8FAFC` canvas) with the TutorIA brand mark, clear slate form fields (`rounded-[12px]`, `#CBD5E1` border), and `#2563EB` primary submit action.
+- **AccountSettingsView**: Centered `max-w-[768px]` two-card settings page (Dados Pessoais: nome, e-mail, data de nascimento; Segurança: troca de senha) matching the TutorIA light tokens and accessible from `TutorHeader`.
 
 ## Do's and Don'ts
 - **Do** use the Figma light slate/blue/emerald color system across all TutorIA practice components, modals, symbol bars, and result panels.

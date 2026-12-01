@@ -1,4 +1,6 @@
 <script lang="ts">
+import { authStore } from './authStore';
+
 interface Props {
   variant?: 'tutor' | 'legacy';
 }
@@ -27,10 +29,16 @@ let { variant = 'tutor' }: Props = $props();
         <span>Projeto da disciplina de IA — Mestrado</span>
       </div>
 
-      <nav aria-label="Links do rodapé" class="flex items-center gap-4 text-[12px] leading-[16px] font-medium text-[#64748b]">
-        <a href="#/" class="hover:text-[#2563eb] transition-colors">Início</a>
-        <a href="#/pratica" class="hover:text-[#2563eb] transition-colors">Prática</a>
-        <a href="#/metricas" class="hover:text-[#2563eb] transition-colors">Dashboard</a>
+      <nav aria-label="Links do rodapé" class="flex flex-wrap items-center justify-center gap-4 text-[12px] leading-[16px] font-medium text-[#64748b]">
+        {#if $authStore}
+          <a href="#/" class="hover:text-[#2563eb] transition-colors">Início</a>
+          <a href="#/pratica" class="hover:text-[#2563eb] transition-colors">Prática</a>
+          <a href="#/metricas" class="hover:text-[#2563eb] transition-colors">Dashboard</a>
+          <a href="#/configuracoes" class="hover:text-[#2563eb] transition-colors">Configurações</a>
+        {:else}
+          <a href="#/login" class="hover:text-[#2563eb] transition-colors">Entrar</a>
+          <a href="#/cadastro" class="hover:text-[#2563eb] transition-colors">Cadastro</a>
+        {/if}
       </nav>
     </div>
   </footer>
@@ -47,10 +55,11 @@ let { variant = 'tutor' }: Props = $props();
         <span>Projeto da disciplina de IA — Mestrado</span>
       </div>
 
-      <nav aria-label="Links do rodapé" class="flex items-center gap-4 font-medium">
+      <nav aria-label="Links do rodapé" class="flex flex-wrap items-center justify-center gap-4 font-medium">
         <a href="#/" class="hover:text-primary transition-colors">Início</a>
         <a href="#/pratica" class="hover:text-primary transition-colors">Prática</a>
         <a href="#/metricas" class="hover:text-primary transition-colors">Dashboard</a>
+        <a href="#/configuracoes" class="hover:text-primary transition-colors">Configurações</a>
       </nav>
     </div>
   </footer>
