@@ -1,5 +1,7 @@
 <script lang="ts">
 import { tick } from 'svelte';
+import { askGuideAgent } from './api';
+import { getAuthToken } from './authStore';
 import { learningStore } from './learningStore';
 import guideBulbIcon from '../assets/guide-bulb-icon.svg';
 import guideChatIcon from '../assets/guide-chat-icon.svg';
@@ -10,6 +12,8 @@ export interface GuideProblemContext {
   premises: string[];
   conclusion: string;
   difficulty?: string;
+  lastAttemptSolution?: string;
+  lastEvaluationErrors?: string[];
 }
 
 interface ChatMessage {
@@ -27,24 +31,27 @@ let { open = $bindable(false), problem }: Props = $props();
 
 let inputText = $state('');
 let hintCount = $state(0);
+let loading = $state(false);
 let messages = $state<ChatMessage[]>([]);
 let messagesContainer = $state<HTMLDivElement | null>(null);
 let lastProblemId = $state<string | null>(null);
 let nextMessageId = 1;
+
+const hasStiErrorContext = $derived((problem?.lastEvaluationErrors?.length ?? 0) > 0);
 
 function createWelcomeMessage(current: GuideProblemContext | null): ChatMessage {
   if (!current) {
     return {
       id: nextMessageId++,
       sender: 'agent',
-      text: 'Olá! Sou o Agente Guia. Posso te dar dicas passo a passo sobre regras de inferência sem entregar a resposta pronta.'
+      text: 'Olá! Sou o Agente Guia. Posso te dar dicas passo a passo sobre regras de inferência sem entregar a resposta pronta e sem dizer se está certo ou errado.'
     };
   }
 
   return {
     id: nextMessageId++,
     sender: 'agent',
-    text: `Olá! Estou acompanhando o desafio "${current.title}". Se travar em alguma inferência, me pergunte por onde começar ou peça uma dica!`
+    text: `Olá! Estou acompanhando o desafio "${current.title}". Peça quantas dicas precisar — vou te orientar no raciocínio sem entregar a resposta pronta. Para validar se sua solução está correta, use o botão "Enviar Solução para o STI".`
   };
 }
 
@@ -53,44 +60,10 @@ $effect(() => {
   if (currentId !== lastProblemId) {
     lastProblemId = currentId;
     hintCount = 0;
+    loading = false;
     messages = [createWelcomeMessage(problem)];
   }
 });
-
-function buildContextualHint(query: string, current: GuideProblemContext | null, level: number): string {
-  if (!current) {
-    return 'Primeiro selecione ou gere um problema no Agente Tutor para que eu possa analisar as premissas com você.';
-  }
-
-  const normalized = query.toLowerCase();
-  const joinedPremises = current.premises.join(' ');
-  const hasImp = joinedPremises.includes('→') || joinedPremises.includes('->');
-  const hasOr = joinedPremises.includes('∨');
-  const hasAnd = joinedPremises.includes('∧');
-  const hasNot = joinedPremises.includes('¬');
-  const hasBiImp = joinedPremises.includes('↔');
-
-  const candidateRules: string[] = [];
-  if (hasImp) candidateRules.push('Modus Ponens', 'Modus Tollens', 'Silogismo Hipotético');
-  if (hasOr) candidateRules.push('Silogismo Disjuntivo', 'Dilema Construtivo');
-  if (hasAnd) candidateRules.push('Simplificação', 'Conjunção');
-  if (hasNot) candidateRules.push('Dupla Negação', 'De Morgan', 'Transposição');
-  if (hasBiImp) candidateRules.push('Equivalência Material');
-
-  if (normalized.includes('começar') || normalized.includes('comecar') || level === 1) {
-    return `Observe onde o alvo "${current.conclusion}" aparece nas premissas (1 a ${current.premises.length}). Identifique primeiro qual premissa já está isolada ou pode ser simplificada para destravar as demais.`;
-  }
-
-  if (level === 2 && candidateRules.length > 0) {
-    return `Pelos conectivos presentes nas premissas, vale investigar regras como: ${candidateRules.slice(0, 3).join(', ')}. Qual par de premissas combina melhor com uma delas?`;
-  }
-
-  if (normalized.includes('formato') || normalized.includes('escrever') || normalized.includes('como')) {
-    return `No campo "Sua Solução Final", escreva um passo por linha no formato:\n(${current.premises.length + 1}) | expressão | Nome da Regra | linhas\nEx.: (${current.premises.length + 1}) | ${current.conclusion} | Modus Ponens | 1, 2`;
-  }
-
-  return `Tente deduzir um passo intermediário a partir da premissa (1) "${current.premises[0] ?? ''}" e verifique se ela se conecta com outra linha para aproximar você de "${current.conclusion}".`;
-}
 
 async function scrollToBottom() {
   await tick();
@@ -101,7 +74,12 @@ async function scrollToBottom() {
 
 async function sendStudentMessage(text: string) {
   const trimmed = text.trim();
-  if (!trimmed) return;
+  if (!trimmed || loading) return;
+
+  const previousHistory = messages.map((m) => ({
+    sender: m.sender,
+    text: m.text
+  }));
 
   messages = [
     ...messages,
@@ -112,9 +90,12 @@ async function sendStudentMessage(text: string) {
     }
   ];
   inputText = '';
+  loading = true;
   await scrollToBottom();
 
   hintCount += 1;
+  const currentHintNumber = hintCount;
+
   if (problem) {
     const diff = (problem.difficulty ?? 'medium').toLowerCase();
     const diffLabel = diff === 'easy' ? 'Fácil' : diff === 'hard' ? 'Difícil' : 'Médio';
@@ -124,10 +105,37 @@ async function sendStudentMessage(text: string) {
         title: problem.title,
         topic: `Lógica Proposicional • ${diffLabel}`
       },
-      hintCount
+      currentHintNumber
     );
   }
-  const reply = buildContextualHint(trimmed, problem, hintCount);
+
+  let reply = '';
+  try {
+    if (!problem) {
+      reply =
+        'Selecione ou gere um desafio no Agente Tutor para que eu possa te orientar com dicas específicas sobre as premissas.';
+    } else {
+      const response = await askGuideAgent(
+        {
+          problemTitle: problem.title,
+          premises: problem.premises,
+          conclusion: problem.conclusion,
+          userMessage: trimmed,
+          history: previousHistory,
+          lastAttemptSolution: problem.lastAttemptSolution ?? '',
+          lastEvaluationErrors: problem.lastEvaluationErrors ?? [],
+          hintNumber: currentHintNumber
+        },
+        getAuthToken()
+      );
+      reply = response.reply;
+    }
+  } catch {
+    reply =
+      'Não consegui consultar o servidor do Agente Guia agora. Como dica, observe o conectivo principal de cada premissa e teste qual regra de inferência aproxima você da conclusão — depois valide sua tentativa no STI.';
+  } finally {
+    loading = false;
+  }
 
   messages = [
     ...messages,
@@ -145,6 +153,13 @@ function handleSubmit(event: SubmitEvent) {
   sendStudentMessage(inputText);
 }
 
+function handleKeydown(event: KeyboardEvent) {
+  if (event.key === 'Enter' && !event.shiftKey) {
+    event.preventDefault();
+    sendStudentMessage(inputText);
+  }
+}
+
 $effect(() => {
   if (open) {
     scrollToBottom();
@@ -156,7 +171,7 @@ $effect(() => {
   {#if open}
     <section
       aria-label="Chat do Agente Guia"
-      class="mb-3 w-[calc(100vw-2rem)] sm:w-[384px] h-[420px] bg-white border border-[#e2e8f0] rounded-[16px] shadow-[0px_25px_50px_-12px_rgba(0,0,0,0.25)] overflow-hidden flex flex-col"
+      class="mb-3 w-[calc(100vw-2rem)] sm:w-[400px] h-[460px] bg-white border border-[#e2e8f0] rounded-[16px] shadow-[0px_25px_50px_-12px_rgba(0,0,0,0.25)] overflow-hidden flex flex-col"
     >
       <!-- Header Verde -->
       <div class="bg-[#059669] px-[16px] py-[12px] flex items-center justify-between gap-2 shrink-0">
@@ -200,6 +215,15 @@ $effect(() => {
         </div>
       </div>
 
+      {#if hasStiErrorContext}
+        <div
+          class="bg-[#ecfdf5] border-b border-[#a7f3d0] px-[14px] py-[6px] text-[11px] leading-[15px] text-[#065f46] flex items-center gap-1.5 shrink-0"
+        >
+          <span aria-hidden="true">💡</span>
+          <span>O Agente Guia já tem acesso ao erro da sua última tentativa no STI.</span>
+        </div>
+      {/if}
+
       <!-- Mensagens -->
       <div
         bind:this={messagesContainer}
@@ -215,7 +239,7 @@ $effect(() => {
                 <span class="font-bold text-[11px] leading-[16.5px] text-[#047857]">G</span>
               </div>
               <div
-                class="bg-white border border-[#e2e8f0] shadow-[0_1px_1px_rgba(0,0,0,0.05)] rounded-tl-[2px] rounded-tr-[16px] rounded-br-[16px] rounded-bl-[16px] px-[14px] py-[8px] max-w-[300px] text-[12px] leading-[17px] text-[#334155] whitespace-pre-line"
+                class="bg-white border border-[#e2e8f0] shadow-[0_1px_1px_rgba(0,0,0,0.05)] rounded-tl-[2px] rounded-tr-[16px] rounded-br-[16px] rounded-bl-[16px] px-[14px] py-[8px] max-w-[310px] text-[12px] leading-[17px] text-[#334155] whitespace-pre-line break-words"
               >
                 {msg.text}
               </div>
@@ -223,13 +247,29 @@ $effect(() => {
           {:else}
             <div class="flex items-start justify-end w-full">
               <div
-                class="bg-[#1e293b] shadow-[0_1px_1px_rgba(0,0,0,0.05)] rounded-tl-[16px] rounded-tr-[2px] rounded-br-[16px] rounded-bl-[16px] px-[14px] py-[8px] max-w-[300px] text-[12px] leading-[17px] text-white whitespace-pre-line"
+                class="bg-[#1e293b] shadow-[0_1px_1px_rgba(0,0,0,0.05)] rounded-tl-[16px] rounded-tr-[2px] rounded-br-[16px] rounded-bl-[16px] px-[14px] py-[8px] max-w-[310px] text-[12px] leading-[17px] text-white whitespace-pre-line break-words"
               >
                 {msg.text}
               </div>
             </div>
           {/if}
         {/each}
+
+        {#if loading}
+          <div class="flex items-start gap-[8px] w-full">
+            <div
+              class="bg-[#d1fae5] border border-[#a7f3d0] rounded-full size-[24px] flex items-center justify-center shrink-0"
+              aria-hidden="true"
+            >
+              <span class="font-bold text-[11px] leading-[16.5px] text-[#047857]">G</span>
+            </div>
+            <div
+              class="bg-white border border-[#e2e8f0] rounded-tl-[2px] rounded-tr-[16px] rounded-br-[16px] rounded-bl-[16px] px-[14px] py-[8px] text-[12px] leading-[17px] text-[#64748b] italic"
+            >
+              Pensando em uma dica...
+            </div>
+          </div>
+        {/if}
       </div>
 
       <!-- Rodapé Input -->
@@ -237,40 +277,48 @@ $effect(() => {
         <div class="flex flex-wrap gap-[6px]">
           <button
             type="button"
+            disabled={loading}
             onclick={() => sendStudentMessage('Por onde começar?')}
-            class="bg-[#ecfdf5] hover:bg-[#d1fae5] border border-[#a7f3d0] rounded-[8px] px-[8px] py-[4px] font-medium text-[11px] leading-[16.5px] text-[#065f46] transition-colors cursor-pointer"
+            class="bg-[#ecfdf5] hover:bg-[#d1fae5] disabled:opacity-50 border border-[#a7f3d0] rounded-[8px] px-[8px] py-[4px] font-medium text-[11px] leading-[16.5px] text-[#065f46] transition-colors cursor-pointer"
           >
             Por onde começar?
           </button>
           <button
             type="button"
-            onclick={() => sendStudentMessage('Dica')}
-            class="bg-[#ecfdf5] hover:bg-[#d1fae5] border border-[#a7f3d0] rounded-[8px] px-[8px] py-[4px] font-medium text-[11px] leading-[16.5px] text-[#065f46] transition-colors cursor-pointer"
+            disabled={loading}
+            onclick={() => sendStudentMessage('Me dê uma dica para o próximo passo')}
+            class="bg-[#ecfdf5] hover:bg-[#d1fae5] disabled:opacity-50 border border-[#a7f3d0] rounded-[8px] px-[8px] py-[4px] font-medium text-[11px] leading-[16.5px] text-[#065f46] transition-colors cursor-pointer"
           >
             Dica
           </button>
-          <button
-            type="button"
-            onclick={() => sendStudentMessage('Como escrever o formato dos passos?')}
-            class="bg-[#ecfdf5] hover:bg-[#d1fae5] border border-[#a7f3d0] rounded-[8px] px-[8px] py-[4px] font-medium text-[11px] leading-[16.5px] text-[#065f46] transition-colors cursor-pointer"
-          >
-            Formato
-          </button>
+          {#if hasStiErrorContext}
+            <button
+              type="button"
+              disabled={loading}
+              onclick={() =>
+                sendStudentMessage('Pode me dar uma dica sobre o erro da minha última tentativa?')}
+              class="bg-[#fffbeb] hover:bg-[#fef3c7] disabled:opacity-50 border border-[#fde68a] rounded-[8px] px-[8px] py-[4px] font-medium text-[11px] leading-[16.5px] text-[#b45309] transition-colors cursor-pointer"
+            >
+              Dica sobre meu erro
+            </button>
+          {/if}
         </div>
 
-        <form onsubmit={handleSubmit} class="flex gap-[6px] w-full">
-          <input
-            type="text"
+        <form onsubmit={handleSubmit} class="flex items-end gap-[6px] w-full">
+          <textarea
             bind:value={inputText}
-            placeholder="Tire sua dúvida com o Agente Guia..."
-            class="flex-1 min-w-0 bg-white border border-[#cbd5e1] rounded-[12px] px-[12px] py-[8px] text-[12px] leading-[16px] text-[#0f172a] placeholder:text-[#94a3b8] focus:outline-none focus:border-[#059669] focus:ring-2 focus:ring-[#059669]/20"
-          />
+            rows={2}
+            disabled={loading}
+            onkeydown={handleKeydown}
+            placeholder="Tire sua dúvida com o Agente Guia... (Enter envia, Shift+Enter quebra linha)"
+            class="flex-1 min-w-0 bg-white border border-[#cbd5e1] rounded-[12px] px-[12px] py-[8px] text-[12px] leading-[16px] text-[#0f172a] placeholder:text-[#94a3b8] focus:outline-none focus:border-[#059669] focus:ring-2 focus:ring-[#059669]/20 resize-none"
+          ></textarea>
           <button
             type="submit"
-            disabled={!inputText.trim()}
-            class="bg-[#059669] hover:bg-[#047857] disabled:opacity-50 px-[14px] py-[8px] rounded-[12px] font-semibold text-[12px] leading-[16px] text-white transition-colors shrink-0 cursor-pointer"
+            disabled={loading || !inputText.trim()}
+            class="bg-[#059669] hover:bg-[#047857] disabled:opacity-50 px-[14px] py-[10px] rounded-[12px] font-semibold text-[12px] leading-[16px] text-white transition-colors shrink-0 cursor-pointer"
           >
-            Enviar
+            {loading ? '...' : 'Enviar'}
           </button>
         </form>
       </div>
@@ -282,8 +330,14 @@ $effect(() => {
     type="button"
     onclick={() => (open = !open)}
     aria-expanded={open}
-    class="bg-[#059669] hover:bg-[#047857] border border-[#10b981] shadow-[0px_10px_15px_-3px_rgba(0,0,0,0.1),0px_4px_6px_-4px_rgba(0,0,0,0.1)] inline-flex items-center gap-[10px] px-[16px] py-[12px] rounded-full text-white font-semibold text-[14px] leading-[20px] transition-all duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#059669] focus-visible:ring-offset-2 cursor-pointer"
+    class="relative bg-[#059669] hover:bg-[#047857] border border-[#10b981] shadow-[0px_10px_15px_-3px_rgba(0,0,0,0.1),0px_4px_6px_-4px_rgba(0,0,0,0.1)] inline-flex items-center gap-[10px] px-[16px] py-[12px] rounded-full text-white font-semibold text-[14px] leading-[20px] transition-all duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#059669] focus-visible:ring-offset-2 cursor-pointer"
   >
+    {#if hasStiErrorContext && !open}
+      <span
+        class="absolute -top-1 -right-1 size-3.5 rounded-full bg-[#f59e0b] border-2 border-white"
+        aria-hidden="true"
+      ></span>
+    {/if}
     <img
       src={guideChatIcon}
       alt=""

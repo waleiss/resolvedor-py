@@ -78,6 +78,8 @@ let solutionTextarea = $state<HTMLTextAreaElement | null>(null);
 let submitting = $state<'sti' | 'p1' | 'p2' | null>(null);
 let submitError = $state<string | null>(null);
 let feedback = $state<TutorFeedback | null>(null);
+let lastAttemptSolution = $state('');
+let lastEvaluationErrors = $state<string[]>([]);
 
 let chatOpen = $state(false);
 let bankModalOpen = $state(false);
@@ -95,7 +97,9 @@ const guideContext = $derived<GuideProblemContext>({
   title: currentChallenge.title,
   premises: currentChallenge.premises,
   conclusion: currentChallenge.conclusion,
-  difficulty: currentChallenge.difficulty
+  difficulty: currentChallenge.difficulty,
+  lastAttemptSolution,
+  lastEvaluationErrors
 });
 
 function setChallengeFromProblem(problem: SavedProblem, index: number, source: 'bank' | 'fallback') {
@@ -112,6 +116,8 @@ function setChallengeFromProblem(problem: SavedProblem, index: number, source: '
   solutionText = '';
   submitError = null;
   feedback = null;
+  lastAttemptSolution = '';
+  lastEvaluationErrors = [];
 }
 
 async function loadProblemsFromBank(preserveCurrent: boolean = false) {
@@ -162,6 +168,8 @@ function handleApplyManualProblem(data: CustomProblemInput) {
     solutionText = '';
     submitError = null;
     feedback = null;
+    lastAttemptSolution = '';
+    lastEvaluationErrors = [];
   }
   manualModalOpen = false;
 }
@@ -220,6 +228,17 @@ async function handleEvaluateSolution() {
       (entry) => entry.includes('conclusão alcançada') || entry.includes('sucesso')
     );
     const isSuccess = evalLog.length > 0 && !hasInvalid && (reachedConclusion || hasValid);
+
+    if (!isSuccess) {
+      lastAttemptSolution = solutionText.trim();
+      lastEvaluationErrors =
+        evalLog.length > 0
+          ? evalLog
+          : ['Nenhum passo válido reconhecido no formato (N) | expressão | Regra | linhas.'];
+    } else {
+      lastAttemptSolution = '';
+      lastEvaluationErrors = [];
+    }
 
     learningStore.recordEvaluationResult(
       {

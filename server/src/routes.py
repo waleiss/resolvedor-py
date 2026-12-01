@@ -7,6 +7,7 @@ from src.controller import Controller
 from src.services.gemini_service import GeminiService
 from src.services.storage_service import StorageService
 from src.services.auth_service import AuthService
+from src.services.guide_agent_service import GuideAgentService
 from run_solver import RULES
 from run_evaluator import RULES_DICT
 
@@ -14,6 +15,7 @@ from run_evaluator import RULES_DICT
 gemini_service = GeminiService()
 storage_service = StorageService()
 auth_service = AuthService()
+guide_agent_service = GuideAgentService()
 
 EMAIL_REGEX = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
 ISO_DATE_REGEX = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -659,3 +661,41 @@ def register_routes(app):
             return jsonify({"error": result["error"]}), 500
 
         return jsonify({"problems": {}, "events": []}), 200
+
+    # ========== AGENTE GUIA (CHAT DE DICAS COM LLM) ==========
+
+    @app.route('/guide/chat', methods=['POST'])
+    def guide_agent_chat():
+        try:
+            data = request.get_json(silent=True) or {}
+            user_message = str(data.get("userMessage", "")).strip()
+            problem_title = str(data.get("problemTitle", "Desafio de Lógica")).strip()
+            premises = data.get("premises") or []
+            conclusion = str(data.get("conclusion", "")).strip()
+            history = data.get("history") or []
+            last_attempt_solution = str(data.get("lastAttemptSolution", "") or "")
+            last_evaluation_errors = data.get("lastEvaluationErrors") or []
+            hint_number = int(data.get("hintNumber", 1) or 1)
+
+            if not user_message:
+                return jsonify({"error": "Envie uma mensagem ou dúvida para o Agente Guia."}), 400
+            if not isinstance(premises, list) or len(premises) == 0 or not conclusion:
+                return jsonify({"error": "Premissas e conclusão do desafio são obrigatórias."}), 400
+
+            result = guide_agent_service.generate_hint(
+                problem_title=problem_title,
+                premises=[str(p) for p in premises],
+                conclusion=conclusion,
+                user_message=user_message,
+                history=history if isinstance(history, list) else [],
+                last_attempt_solution=last_attempt_solution,
+                last_evaluation_errors=(
+                    [str(e) for e in last_evaluation_errors]
+                    if isinstance(last_evaluation_errors, list)
+                    else []
+                ),
+                hint_number=max(1, hint_number),
+            )
+            return jsonify(result), 200
+        except Exception:
+            return jsonify({"error": "Erro interno ao gerar dica do Agente Guia."}), 500
