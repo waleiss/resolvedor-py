@@ -1,32 +1,21 @@
 import { writable } from 'svelte/store';
+import {
+  deleteInteractions,
+  fetchLearningSummary,
+  saveInteraction,
+  type ApiInteractionEvent,
+  type ApiProblemProgress
+} from './api';
+import { authStore, getAuthToken } from './authStore';
 
-export interface ProblemProgress {
-  problemId: string;
-  title: string;
-  topic: string;
-  status: 'concluido' | 'pendente';
-  successes: number;
-  errors: number;
-  hints: number;
-  updatedAt: number;
-}
-
-export interface InteractionEvent {
-  id: string;
-  type: 'acerto' | 'dica' | 'erro';
-  problemId: string;
-  problemTitle: string;
-  description: string;
-  time: string;
-  timestamp: number;
-}
+export type ProblemProgress = ApiProblemProgress;
+export type InteractionEvent = ApiInteractionEvent;
 
 export interface LearningState {
   problems: Record<string, ProblemProgress>;
   events: InteractionEvent[];
 }
 
-const STORAGE_KEY = 'tutoria:learning-progress:v1';
 const MAX_EVENTS = 50;
 
 function formatTime(date: Date): string {
@@ -36,142 +25,150 @@ function formatTime(date: Date): string {
   });
 }
 
-function loadInitialState(): LearningState {
-  if (typeof window === 'undefined') {
-    return { problems: {}, events: [] };
-  }
-
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { problems: {}, events: [] };
-    const parsed = JSON.parse(raw) as Partial<LearningState>;
-    return {
-      problems: parsed.problems && typeof parsed.problems === 'object' ? parsed.problems : {},
-      events: Array.isArray(parsed.events) ? parsed.events : []
-    };
-  } catch {
-    return { problems: {}, events: [] };
-  }
-}
-
-function persistState(state: LearningState) {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-  } catch {
-    // Ignore quota or storage restrictions gracefully
-  }
+function emptyState(): LearningState {
+  return { problems: {}, events: [] };
 }
 
 function createLearningStore() {
-  const { subscribe, set, update } = writable<LearningState>(loadInitialState());
+  const { subscribe, set, update } = writable<LearningState>(emptyState());
+  let lastSyncedUserId: string | null = null;
 
-  function mutate(updater: (current: LearningState) => LearningState) {
-    update((current) => {
-      const next = updater(current);
-      persistState(next);
-      return next;
+  async function syncFromServer() {
+    const token = getAuthToken();
+    if (!token) {
+      set(emptyState());
+      return;
+    }
+
+    try {
+      const summary = await fetchLearningSummary(token);
+      set({
+        problems: summary.problems ?? {},
+        events: summary.events ?? []
+      });
+    } catch {
+      // Keep current state if backend is momentarily unreachable
+    }
+  }
+
+  // Sincroniza automaticamente ao trocar de usuário logado ou fazer logout
+  authStore.subscribe((user) => {
+    const nextUserId = user?.id ?? null;
+    if (nextUserId === lastSyncedUserId) return;
+    lastSyncedUserId = nextUserId;
+
+    if (nextUserId) {
+      syncFromServer();
+    } else {
+      set(emptyState());
+    }
+  });
+
+  function pushEvent(
+    type: 'acerto' | 'dica' | 'erro',
+    problem: { id: string; title: string; topic: string },
+    description: string
+  ) {
+    const now = new Date();
+    const time = formatTime(now);
+    const nowMs = now.getTime();
+
+    // Atualização otimista imediata na UI
+    update((state) => {
+      const existing = state.problems[problem.id] ?? {
+        problemId: problem.id,
+        title: problem.title,
+        topic: problem.topic,
+        status: 'pendente' as const,
+        successes: 0,
+        errors: 0,
+        hints: 0,
+        updatedAt: nowMs
+      };
+
+      const updatedProblem: ProblemProgress = {
+        ...existing,
+        title: problem.title,
+        topic: problem.topic,
+        status: type === 'acerto' ? 'concluido' : existing.status,
+        successes: existing.successes + (type === 'acerto' ? 1 : 0),
+        errors: existing.errors + (type === 'erro' ? 1 : 0),
+        hints: existing.hints + (type === 'dica' ? 1 : 0),
+        updatedAt: nowMs
+      };
+
+      const optimisticEvent: InteractionEvent = {
+        id: `local-${nowMs}-${Math.random().toString(36).slice(2, 7)}`,
+        type,
+        problemId: problem.id,
+        problemTitle: problem.title,
+        description,
+        time,
+        timestamp: nowMs
+      };
+
+      return {
+        problems: {
+          ...state.problems,
+          [problem.id]: updatedProblem
+        },
+        events: [optimisticEvent, ...state.events].slice(0, MAX_EVENTS)
+      };
     });
+
+    const token = getAuthToken();
+    if (!token) return;
+
+    saveInteraction(token, {
+      type,
+      problemId: problem.id,
+      problemTitle: problem.title,
+      topic: problem.topic,
+      description,
+      time
+    })
+      .then((summary) => {
+        set({
+          problems: summary.problems ?? {},
+          events: summary.events ?? []
+        });
+      })
+      .catch(() => {
+        // Optimistic update stays visible even if offline
+      });
   }
 
   return {
     subscribe,
+
+    syncFromServer,
+
     recordHintRequested(problem: { id: string; title: string; topic: string }, hintNumber: number) {
-      const now = new Date();
-      mutate((state) => {
-        const existing = state.problems[problem.id] ?? {
-          problemId: problem.id,
-          title: problem.title,
-          topic: problem.topic,
-          status: 'pendente' as const,
-          successes: 0,
-          errors: 0,
-          hints: 0,
-          updatedAt: now.getTime()
-        };
-
-        const updatedProblem: ProblemProgress = {
-          ...existing,
-          title: problem.title,
-          topic: problem.topic,
-          hints: existing.hints + 1,
-          updatedAt: now.getTime()
-        };
-
-        const event: InteractionEvent = {
-          id: `hint-${now.getTime()}-${Math.random().toString(36).slice(2, 7)}`,
-          type: 'dica',
-          problemId: problem.id,
-          problemTitle: problem.title,
-          description: `Pediu Dica #${hintNumber} em "${problem.title}"`,
-          time: formatTime(now),
-          timestamp: now.getTime()
-        };
-
-        return {
-          problems: {
-            ...state.problems,
-            [problem.id]: updatedProblem
-          },
-          events: [event, ...state.events].slice(0, MAX_EVENTS)
-        };
-      });
+      pushEvent('dica', problem, `Pediu Dica #${hintNumber} em "${problem.title}"`);
     },
+
     recordEvaluationResult(
       problem: { id: string; title: string; topic: string },
       isSuccess: boolean,
       partialError: boolean = false
     ) {
-      const now = new Date();
-      mutate((state) => {
-        const existing = state.problems[problem.id] ?? {
-          problemId: problem.id,
-          title: problem.title,
-          topic: problem.topic,
-          status: 'pendente' as const,
-          successes: 0,
-          errors: 0,
-          hints: 0,
-          updatedAt: now.getTime()
-        };
-
-        const updatedProblem: ProblemProgress = {
-          ...existing,
-          title: problem.title,
-          topic: problem.topic,
-          status: isSuccess ? 'concluido' : existing.status,
-          successes: existing.successes + (isSuccess ? 1 : 0),
-          errors: existing.errors + (isSuccess ? 0 : 1),
-          updatedAt: now.getTime()
-        };
-
-        const event: InteractionEvent = {
-          id: `eval-${now.getTime()}-${Math.random().toString(36).slice(2, 7)}`,
-          type: isSuccess ? 'acerto' : 'erro',
-          problemId: problem.id,
-          problemTitle: problem.title,
-          description: isSuccess
-            ? `Acertou "${problem.title}"`
-            : partialError
-              ? `Erro parcial em "${problem.title}"`
-              : `Tentativa incorreta em "${problem.title}"`,
-          time: formatTime(now),
-          timestamp: now.getTime()
-        };
-
-        return {
-          problems: {
-            ...state.problems,
-            [problem.id]: updatedProblem
-          },
-          events: [event, ...state.events].slice(0, MAX_EVENTS)
-        };
-      });
+      const description = isSuccess
+        ? `Acertou "${problem.title}"`
+        : partialError
+          ? `Erro parcial em "${problem.title}"`
+          : `Tentativa incorreta em "${problem.title}"`;
+      pushEvent(isSuccess ? 'acerto' : 'erro', problem, description);
     },
-    clear() {
-      const empty: LearningState = { problems: {}, events: [] };
-      persistState(empty);
-      set(empty);
+
+    async clear() {
+      set(emptyState());
+      const token = getAuthToken();
+      if (!token) return;
+      try {
+        await deleteInteractions(token);
+      } catch {
+        // Ignore network errors on clear
+      }
     }
   };
 }

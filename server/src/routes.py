@@ -1,16 +1,29 @@
 from flask import request, jsonify
 from datetime import datetime
-from typing import List, Dict, Any
+import re
+from typing import List, Dict, Any, Optional
 from src.parser import parse_expression
 from src.controller import Controller
 from src.services.gemini_service import GeminiService
 from src.services.storage_service import StorageService
+from src.services.auth_service import AuthService
 from run_solver import RULES
 from run_evaluator import RULES_DICT
 
 # Inicializa os serviços
 gemini_service = GeminiService()
 storage_service = StorageService()
+auth_service = AuthService()
+
+EMAIL_REGEX = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
+ISO_DATE_REGEX = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def _get_authenticated_user_id() -> Optional[str]:
+    token = auth_service.extract_bearer_token(request.headers.get("Authorization"))
+    if not token:
+        return None
+    return auth_service.verify_token(token)
 
 
 def _extract_solver_steps(log: List[str]) -> List[str]:
@@ -449,3 +462,200 @@ def register_routes(app):
             
         except Exception as e:
             return jsonify({"error": str(e)}), 500
+
+    @app.route('/health', methods=['GET'])
+    def healthcheck():
+        return jsonify({"status": "ok"}), 200
+
+    @app.route('/auth/register', methods=['POST'])
+    def register_user():
+        try:
+            data = request.get_json(silent=True) or {}
+            name = str(data.get("name", "")).strip()
+            email = str(data.get("email", "")).strip().lower()
+            birth_date = str(data.get("birthDate", "")).strip()
+            password = str(data.get("password", ""))
+
+            if len(name) < 2:
+                return jsonify({"error": "Informe seu nome completo."}), 400
+            if not EMAIL_REGEX.match(email):
+                return jsonify({"error": "Informe um e-mail válido."}), 400
+            if not ISO_DATE_REGEX.match(birth_date):
+                return jsonify({"error": "Informe uma data de nascimento válida."}), 400
+            if len(password) < 6:
+                return jsonify({"error": "A senha deve ter pelo menos 6 caracteres."}), 400
+
+            password_hash = auth_service.hash_password(password)
+            result = storage_service.create_user(
+                name=name,
+                email=email,
+                birth_date=birth_date,
+                password_hash=password_hash
+            )
+
+            if not result["success"]:
+                return jsonify({"error": result["error"]}), 409
+
+            user = result["user"]
+            token = auth_service.create_token(user["id"])
+            return jsonify({"token": token, "user": user}), 201
+        except Exception:
+            return jsonify({"error": "Erro interno ao realizar cadastro."}), 500
+
+    @app.route('/auth/login', methods=['POST'])
+    def login_user():
+        try:
+            data = request.get_json(silent=True) or {}
+            email = str(data.get("email", "")).strip().lower()
+            password = str(data.get("password", ""))
+
+            if not email or not password:
+                return jsonify({"error": "Preencha e-mail e senha para entrar."}), 400
+
+            user_doc = storage_service.get_user_by_email(email)
+            if not user_doc or not auth_service.verify_password(user_doc["password_hash"], password):
+                return jsonify({"error": "E-mail ou senha inválidos."}), 401
+
+            user = storage_service._serialize_user(user_doc)
+            token = auth_service.create_token(user["id"])
+            return jsonify({"token": token, "user": user}), 200
+        except Exception:
+            return jsonify({"error": "Erro interno ao autenticar."}), 500
+
+    @app.route('/auth/me', methods=['GET'])
+    def get_current_user():
+        user_id = _get_authenticated_user_id()
+        if not user_id:
+            return jsonify({"error": "Não autenticado."}), 401
+
+        user_doc = storage_service.get_user_by_id(user_id)
+        if not user_doc:
+            return jsonify({"error": "Usuário não encontrado."}), 401
+
+        return jsonify({"user": storage_service._serialize_user(user_doc)}), 200
+
+    @app.route('/auth/profile', methods=['PUT'])
+    def update_current_user_profile():
+        user_id = _get_authenticated_user_id()
+        if not user_id:
+            return jsonify({"error": "Não autenticado."}), 401
+
+        data = request.get_json(silent=True) or {}
+        name = str(data.get("name", "")).strip()
+        email = str(data.get("email", "")).strip().lower()
+        birth_date = str(data.get("birthDate", "")).strip()
+
+        if len(name) < 2:
+            return jsonify({"error": "Informe um nome válido."}), 400
+        if not EMAIL_REGEX.match(email):
+            return jsonify({"error": "Informe um e-mail válido."}), 400
+        if not ISO_DATE_REGEX.match(birth_date):
+            return jsonify({"error": "Informe uma data de nascimento válida."}), 400
+
+        result = storage_service.update_user_profile(
+            user_id=user_id,
+            name=name,
+            email=email,
+            birth_date=birth_date
+        )
+        if not result["success"]:
+            status_code = 409 if "em uso" in result["error"] else 400
+            return jsonify({"error": result["error"]}), status_code
+
+        return jsonify({"user": result["user"]}), 200
+
+    @app.route('/auth/password', methods=['PUT'])
+    def update_current_user_password():
+        user_id = _get_authenticated_user_id()
+        if not user_id:
+            return jsonify({"error": "Não autenticado."}), 401
+
+        data = request.get_json(silent=True) or {}
+        current_password = str(data.get("currentPassword", ""))
+        new_password = str(data.get("newPassword", ""))
+
+        if not current_password:
+            return jsonify({"error": "Informe sua senha atual."}), 400
+        if len(new_password) < 6:
+            return jsonify({"error": "A nova senha deve ter pelo menos 6 caracteres."}), 400
+
+        user_doc = storage_service.get_user_by_id(user_id)
+        if not user_doc:
+            return jsonify({"error": "Conta não encontrada."}), 404
+
+        if not auth_service.verify_password(user_doc["password_hash"], current_password):
+            return jsonify({"error": "Senha atual incorreta."}), 400
+
+        new_hash = auth_service.hash_password(new_password)
+        result = storage_service.update_user_password(user_id, new_hash)
+        if not result["success"]:
+            return jsonify({"error": result["error"]}), 400
+
+        return jsonify({"success": True}), 200
+
+    # ========== INTERAÇÕES DE APRENDIZAGEM (TEMPO REAL) ==========
+
+    @app.route('/interactions', methods=['GET'])
+    def list_user_interactions():
+        user_id = _get_authenticated_user_id()
+        if not user_id:
+            return jsonify({"error": "Não autenticado."}), 401
+
+        summary = storage_service.get_user_learning_summary(user_id)
+        if not summary["success"]:
+            return jsonify({"error": summary["error"]}), 500
+
+        return jsonify({
+            "problems": summary["problems"],
+            "events": summary["events"]
+        }), 200
+
+    @app.route('/interactions', methods=['POST'])
+    def create_user_interaction():
+        user_id = _get_authenticated_user_id()
+        if not user_id:
+            return jsonify({"error": "Não autenticado."}), 401
+
+        data = request.get_json(silent=True) or {}
+        event_type = str(data.get("type", "")).strip()
+        problem_id = str(data.get("problemId", "")).strip()
+        problem_title = str(data.get("problemTitle", "")).strip()
+        topic = str(data.get("topic", "Lógica Proposicional")).strip()
+        description = str(data.get("description", "")).strip()
+        time_str = str(data.get("time", "")).strip() or datetime.now().strftime("%H:%M")
+
+        if event_type not in ("acerto", "dica", "erro"):
+            return jsonify({"error": "Tipo de interação inválido."}), 400
+        if not problem_id or not problem_title or not description:
+            return jsonify({"error": "Campos obrigatórios: problemId, problemTitle, description."}), 400
+
+        result = storage_service.add_interaction(
+            user_id=user_id,
+            event_type=event_type,
+            problem_id=problem_id,
+            problem_title=problem_title,
+            topic=topic,
+            description=description,
+            time_str=time_str
+        )
+        if not result["success"]:
+            return jsonify({"error": result["error"]}), 500
+
+        summary = storage_service.get_user_learning_summary(user_id)
+        return jsonify({
+            "event": result["event"],
+            "problems": summary["problems"],
+            "events": summary["events"]
+        }), 201
+
+    @app.route('/interactions', methods=['DELETE'])
+    def delete_user_interactions():
+        user_id = _get_authenticated_user_id()
+        if not user_id:
+            return jsonify({"error": "Não autenticado."}), 401
+
+        result = storage_service.clear_user_interactions(user_id)
+        if not result["success"]:
+            return jsonify({"error": result["error"]}), 500
+
+        return jsonify({"problems": {}, "events": []}), 200

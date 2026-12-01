@@ -1,19 +1,20 @@
 import os
 from datetime import datetime
 from dotenv import load_dotenv
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
+from bson import ObjectId
 from pymongo import MongoClient, DESCENDING
-from pymongo.errors import ConnectionFailure, PyMongoError
+from pymongo.errors import ConnectionFailure, DuplicateKeyError, PyMongoError
 
 load_dotenv()
 
 class StorageService:
-    """Serviço para armazenar resultados no MongoDB"""
+    """Serviço para armazenar resultados, problemas, usuários e interações no MongoDB"""
     
     def __init__(self):
         """
         Inicializa o serviço de armazenamento com MongoDB.
-        Conecta ao banco de dados 'tcc' e collections 'experiments' e 'problems'.
+        Conecta ao banco de dados configurado (padrão 'tcc') e collections do sistema.
         """
         mongodb_uri = os.getenv('MONGODB_URI')
         if not mongodb_uri:
@@ -24,14 +25,19 @@ class StorageService:
             # Testa a conexão
             self.client.admin.command('ping')
             
-            self.db = self.client['tcc']
+            db_name = os.getenv('MONGODB_DB_NAME', 'tcc')
+            self.db = self.client[db_name]
             self.experiments_collection = self.db['experimentsnoimpossible']
             self.problems_collection = self.db['problems']
+            self.users_collection = self.db['users']
+            self.interactions_collection = self.db['interactions']
             
-            # Cria índices para ordenação eficiente
+            # Cria índices para ordenação e unicidade eficientes
             self.experiments_collection.create_index([("metadata.timestamp", DESCENDING)])
             self.problems_collection.create_index([("created_at", DESCENDING)])
             self.problems_collection.create_index([("difficulty", 1)])
+            self.users_collection.create_index([("email", 1)], unique=True)
+            self.interactions_collection.create_index([("user_id", 1), ("timestamp", DESCENDING)])
             
         except ConnectionFailure as e:
             raise ConnectionError(f"Falha ao conectar ao MongoDB: {str(e)}")
@@ -357,3 +363,233 @@ class StorageService:
                 "success": False,
                 "error": str(e)
             }
+
+    # ========== USUÁRIOS (AUTENTICAÇÃO E PERFIL) ==========
+
+    @staticmethod
+    def _serialize_user(document: Dict[str, Any]) -> Dict[str, Any]:
+        return {
+            "id": str(document["_id"]),
+            "name": document["name"],
+            "email": document["email"],
+            "birthDate": document["birth_date"],
+            "createdAt": document["created_at"]
+        }
+
+    def create_user(
+        self,
+        name: str,
+        email: str,
+        birth_date: str,
+        password_hash: str
+    ) -> Dict[str, Any]:
+        try:
+            now_iso = datetime.now().isoformat()
+            doc = {
+                "name": name.strip(),
+                "email": email.strip().lower(),
+                "birth_date": birth_date.strip(),
+                "password_hash": password_hash,
+                "created_at": now_iso,
+                "updated_at": now_iso
+            }
+            result = self.users_collection.insert_one(doc)
+            doc["_id"] = result.inserted_id
+            return {
+                "success": True,
+                "user": self._serialize_user(doc)
+            }
+        except DuplicateKeyError:
+            return {
+                "success": False,
+                "error": "Já existe uma conta cadastrada com este e-mail."
+            }
+        except PyMongoError as e:
+            return {
+                "success": False,
+                "error": f"Erro ao cadastrar usuário: {str(e)}"
+            }
+
+    def get_user_by_email(self, email: str) -> Optional[Dict[str, Any]]:
+        try:
+            return self.users_collection.find_one({"email": email.strip().lower()})
+        except PyMongoError:
+            return None
+
+    def get_user_by_id(self, user_id: str) -> Optional[Dict[str, Any]]:
+        try:
+            if not ObjectId.is_valid(user_id):
+                return None
+            return self.users_collection.find_one({"_id": ObjectId(user_id)})
+        except PyMongoError:
+            return None
+
+    def update_user_profile(
+        self,
+        user_id: str,
+        name: str,
+        email: str,
+        birth_date: str
+    ) -> Dict[str, Any]:
+        try:
+            if not ObjectId.is_valid(user_id):
+                return {"success": False, "error": "Usuário inválido."}
+
+            oid = ObjectId(user_id)
+            normalized_email = email.strip().lower()
+            now_iso = datetime.now().isoformat()
+
+            result = self.users_collection.update_one(
+                {"_id": oid},
+                {
+                    "$set": {
+                        "name": name.strip(),
+                        "email": normalized_email,
+                        "birth_date": birth_date.strip(),
+                        "updated_at": now_iso
+                    }
+                }
+            )
+            if result.matched_count == 0:
+                return {"success": False, "error": "Conta não encontrada."}
+
+            updated = self.users_collection.find_one({"_id": oid})
+            if not updated:
+                return {"success": False, "error": "Conta não encontrada."}
+
+            return {
+                "success": True,
+                "user": self._serialize_user(updated)
+            }
+        except DuplicateKeyError:
+            return {
+                "success": False,
+                "error": "Este e-mail já está em uso por outra conta."
+            }
+        except PyMongoError as e:
+            return {
+                "success": False,
+                "error": f"Erro ao atualizar perfil: {str(e)}"
+            }
+
+    def update_user_password(self, user_id: str, password_hash: str) -> Dict[str, Any]:
+        try:
+            if not ObjectId.is_valid(user_id):
+                return {"success": False, "error": "Usuário inválido."}
+
+            result = self.users_collection.update_one(
+                {"_id": ObjectId(user_id)},
+                {
+                    "$set": {
+                        "password_hash": password_hash,
+                        "updated_at": datetime.now().isoformat()
+                    }
+                }
+            )
+            if result.matched_count == 0:
+                return {"success": False, "error": "Conta não encontrada."}
+            return {"success": True}
+        except PyMongoError as e:
+            return {"success": False, "error": f"Erro ao atualizar senha: {str(e)}"}
+
+    # ========== INTERAÇÕES DE APRENDIZAGEM ==========
+
+    def add_interaction(
+        self,
+        user_id: str,
+        event_type: str,
+        problem_id: str,
+        problem_title: str,
+        topic: str,
+        description: str,
+        time_str: str
+    ) -> Dict[str, Any]:
+        try:
+            now_ms = int(datetime.now().timestamp() * 1000)
+            doc = {
+                "user_id": user_id,
+                "type": event_type,
+                "problem_id": problem_id,
+                "problem_title": problem_title,
+                "topic": topic,
+                "description": description,
+                "time": time_str,
+                "timestamp": now_ms
+            }
+            result = self.interactions_collection.insert_one(doc)
+            return {
+                "success": True,
+                "event": {
+                    "id": str(result.inserted_id),
+                    "type": doc["type"],
+                    "problemId": doc["problem_id"],
+                    "problemTitle": doc["problem_title"],
+                    "description": doc["description"],
+                    "time": doc["time"],
+                    "timestamp": doc["timestamp"]
+                }
+            }
+        except PyMongoError as e:
+            return {"success": False, "error": f"Erro ao registrar interação: {str(e)}"}
+
+    def get_user_learning_summary(self, user_id: str, limit: int = 50) -> Dict[str, Any]:
+        try:
+            cursor = self.interactions_collection.find({"user_id": user_id}).sort("timestamp", DESCENDING)
+            docs = list(cursor)
+
+            problems: Dict[str, Dict[str, Any]] = {}
+            events: List[Dict[str, Any]] = []
+
+            for idx, doc in enumerate(docs):
+                if idx < limit:
+                    events.append({
+                        "id": str(doc["_id"]),
+                        "type": doc["type"],
+                        "problemId": doc["problem_id"],
+                        "problemTitle": doc["problem_title"],
+                        "description": doc["description"],
+                        "time": doc["time"],
+                        "timestamp": doc["timestamp"]
+                    })
+
+                pid = doc["problem_id"]
+                if pid not in problems:
+                    problems[pid] = {
+                        "problemId": pid,
+                        "title": doc["problem_title"],
+                        "topic": doc.get("topic", "Lógica Proposicional"),
+                        "status": "pendente",
+                        "successes": 0,
+                        "errors": 0,
+                        "hints": 0,
+                        "updatedAt": doc["timestamp"]
+                    }
+
+                entry = problems[pid]
+                if doc["type"] == "acerto":
+                    entry["successes"] += 1
+                    entry["status"] = "concluido"
+                elif doc["type"] == "erro":
+                    entry["errors"] += 1
+                elif doc["type"] == "dica":
+                    entry["hints"] += 1
+
+            return {
+                "success": True,
+                "problems": problems,
+                "events": events
+            }
+        except PyMongoError as e:
+            return {
+                "success": False,
+                "error": f"Erro ao carregar histórico: {str(e)}",
+                "problems": {},
+                "events": []
+            }
+
+    def clear_user_interactions(self, user_id: str) -> Dict[str, Any]:
+        try:
+            self.interactions_collection.delete_many({"user_id": user_id})
+            return {"success": True}
+        except PyMongoError as e:
+            return {"success": False, "error": f"Erro ao limpar histórico: {str(e)}"}

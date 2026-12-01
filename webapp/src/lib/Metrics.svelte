@@ -128,6 +128,7 @@ async function loadProblemsCatalog() {
 }
 
 onMount(() => {
+  learningStore.syncFromServer();
   loadProblemsCatalog();
   loadExperiments();
 });
@@ -209,7 +210,7 @@ onMount(() => {
             onclick={() => learningStore.clear()}
             class="text-[12px] font-medium text-[#64748b] hover:text-[#e11d48] transition-colors cursor-pointer"
           >
-            Limpar histórico local
+            Limpar histórico
           </button>
         {/if}
       </div>

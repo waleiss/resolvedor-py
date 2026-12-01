@@ -58,14 +58,19 @@ class GeminiService:
     """Serviço para interação com a API do Gemini"""
     
     def __init__(self):
-        """Inicializa o cliente do Gemini com a API key do .env"""
+        """Inicializa o cliente do Gemini com a API key do .env (se configurada)"""
         api_key = os.getenv('GEMINI_API_KEY')
-        if not api_key:
-            raise ValueError("GEMINI_API_KEY não encontrada no arquivo .env")
-        
-        self.client = genai.Client(api_key=api_key)
+        self.client = genai.Client(api_key=api_key) if api_key else None
         self.model_id = "gemini-3-flash-preview"
         self.analysis_model_id = "gemini-3.1-flash-lite-preview"
+
+    def _get_client(self):
+        if self.client is None:
+            api_key = os.getenv('GEMINI_API_KEY')
+            if not api_key:
+                raise ValueError("GEMINI_API_KEY não configurada no ambiente.")
+            self.client = genai.Client(api_key=api_key)
+        return self.client
     
     def solve_problem(self, problem: str, sentences: List[str], conclusion: str) -> dict:
         """
@@ -83,7 +88,7 @@ class GeminiService:
         prompt = self._build_solver_prompt(problem, sentences, conclusion)
         
         try:
-            response = self.client.models.generate_content(
+            response = self._get_client().models.generate_content(
                 model=self.model_id,
                 contents=prompt,
                 config={
@@ -188,7 +193,7 @@ Conclusão: {conclusion}
         prompt = self._build_evaluation_prompt(problem, solution_log)
         
         try:
-            response = self.client.models.generate_content(
+            response = self._get_client().models.generate_content(
                 model=self.model_id,
                 contents=prompt,
                 config={
@@ -289,7 +294,7 @@ Conclusão: {conclusion}
         prompt = self._build_analysis_prompt(pipeline, problem_data, solver_output, evaluation_output)
 
         try:
-            response = self.client.models.generate_content(
+            response = self._get_client().models.generate_content(
                 model=self.analysis_model_id,
                 contents=prompt,
                 config={
