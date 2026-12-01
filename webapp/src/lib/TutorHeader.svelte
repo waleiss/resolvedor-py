@@ -1,3 +1,11 @@
+<script lang="ts">
+interface Props {
+  challengeLabel?: string;
+}
+
+let { challengeLabel = '' }: Props = $props();
+</script>
+
 <header
   class="bg-white border-b border-[#e2e8f0] min-h-[64px] w-full shrink-0 px-4 sm:px-8 py-2.5 sm:py-0 flex flex-wrap items-center justify-between gap-3"
 >
@@ -19,6 +27,17 @@
       </span>
     </div>
   </a>
+
+  {#if challengeLabel}
+    <div
+      class="bg-[#f1f5f9] border border-[#e2e8f0] inline-flex items-center gap-[8px] px-[12px] py-[6px] rounded-full shrink-0"
+    >
+      <span class="size-[8px] rounded-full bg-[#2563eb] shrink-0" aria-hidden="true"></span>
+      <span class="font-medium text-[14px] leading-[20px] text-[#334155]">
+        {challengeLabel}
+      </span>
+    </div>
+  {/if}
 
   <nav aria-label="Navegação e status dos agentes" class="flex flex-wrap items-center gap-3">
     <a

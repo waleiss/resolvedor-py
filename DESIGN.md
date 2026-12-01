@@ -1,19 +1,23 @@
 ---
 version: alpha
 name: TutorIA — Sistema Tutor Multiagente
-description: Design tokens and UI language extracted from the TutorIA Figma file (Projeto-IA-Mestrado, Tela 01 - Boas-vindas).
+description: Design tokens and UI language extracted from the TutorIA Figma file (Projeto-IA-Mestrado, Telas 01, 02 e 03).
 colors:
   primary: "#2563EB"
   primary-soft: "#EFF6FF"
   primary-border: "#BFDBFE"
   primary-text: "#1D4ED8"
+  primary-subtitle: "#DBEAFE"
   tutor-dot: "#3B82F6"
   secondary: "#4F46E5"
   secondary-soft: "#EEF2FF"
   guide: "#10B981"
+  guide-strong: "#059669"
   guide-soft: "#ECFDF5"
+  guide-bubble: "#D1FAE5"
   guide-border: "#A7F3D0"
   guide-text: "#047857"
+  guide-chip-text: "#065F46"
   dashboard-accent: "#D97706"
   dashboard-soft: "#FFFBEB"
   surface: "#FFFFFF"
@@ -21,10 +25,14 @@ colors:
   surface-muted: "#F1F5F9"
   border-subtle: "#E2E8F0"
   border-strong: "#CBD5E1"
+  code-surface: "#0F172A"
+  code-text: "#F1F5F9"
   on-surface: "#0F172A"
   on-surface-strong: "#1E293B"
+  on-surface-body: "#334155"
   on-surface-secondary: "#475569"
   on-surface-muted: "#64748B"
+  placeholder: "#94A3B8"
 typography:
   headline-lg:
     fontFamily: Inter
@@ -42,11 +50,21 @@ typography:
     fontSize: 18px
     fontWeight: 600
     lineHeight: 1.56
+  panel-title:
+    fontFamily: Inter
+    fontSize: 16px
+    fontWeight: 600
+    lineHeight: 1.25
   body-lg:
     fontFamily: Inter
     fontSize: 18px
     fontWeight: 400
     lineHeight: 1.56
+  body-md:
+    fontFamily: Inter
+    fontSize: 16px
+    fontWeight: 400
+    lineHeight: 1.625
   body-sm:
     fontFamily: Inter
     fontSize: 14px
@@ -67,7 +85,13 @@ typography:
     fontSize: 12px
     fontWeight: 400
     lineHeight: 1.33
+  micro:
+    fontFamily: Inter
+    fontSize: 11px
+    fontWeight: 500
+    lineHeight: 1.5
 rounded:
+  sm: 8px
   md: 12px
   lg: 16px
   full: 9999px
@@ -88,6 +112,10 @@ components:
     textColor: "{colors.surface}"
     rounded: "{rounded.md}"
     size: 36px
+  challenge-pill:
+    backgroundColor: "{colors.surface-muted}"
+    textColor: "{colors.on-surface-body}"
+    rounded: "{rounded.full}"
   nav-pill-dashboard:
     backgroundColor: "{colors.surface-muted}"
     textColor: "{colors.on-surface-strong}"
@@ -107,44 +135,68 @@ components:
     backgroundColor: "{colors.surface}"
     rounded: "{rounded.lg}"
     padding: 24px
+  tutor-card:
+    backgroundColor: "{colors.surface}"
+    rounded: "{rounded.lg}"
+    padding: 24px
+  tutor-card-header:
+    backgroundColor: "{colors.primary}"
+    textColor: "{colors.surface}"
+    padding: 20px
+  challenge-code-block:
+    backgroundColor: "{colors.code-surface}"
+    textColor: "{colors.code-text}"
+    rounded: "{rounded.sm}"
+    padding: 12px
+  guide-fab:
+    backgroundColor: "{colors.guide-strong}"
+    textColor: "{colors.surface}"
+    rounded: "{rounded.full}"
+  guide-chat-panel:
+    backgroundColor: "{colors.surface}"
+    rounded: "{rounded.lg}"
+    width: 384px
 ---
 
 # TutorIA — Sistema Tutor Multiagente
 
 ## Overview
-TutorIA is an academic multi-agent intelligent tutoring system built for a graduate AI course. The Home (welcome) screen introduces the learner to the two core entry points—practical problem solving with multi-agent support and the real-time performance dashboard—using a calm, crisp, high-legibility light interface anchored by clear semantic badges for each active agent.
+TutorIA is an academic multi-agent intelligent tutoring system built for a graduate AI course. Its light-mode visual language separates responsibilities clearly by semantic color: blue (`#2563EB`) for the Intelligent Tutor Agent (challenge generation & solution evaluation), emerald (`#059669`) for the Guide Agent (floating hint chat without giving away answers), and amber (`#D97706`) for the performance dashboard.
 
 ## Colors
-- **Primary (`#2563EB`)**: Brand mark background (`T`) and primary system anchor.
-- **Agent Tutor Semantic (`#EFF6FF` / `#BFDBFE` / `#3B82F6` / `#1D4ED8`)**: Soft blue pill identifying the Tutor Agent.
-- **Agent Guide Semantic (`#ECFDF5` / `#A7F3D0` / `#10B981` / `#047857`)**: Soft emerald pill identifying the Guide Agent (hints).
-- **Problems Card Accent (`#4F46E5` on `#EEF2FF`)**: Direct Figma specification for the programming/logic problems card icon container and CTA label.
-- **Dashboard Card Accent (`#D97706` on `#FFFBEB`)**: Warm amber accent for performance metrics icon container and CTA label.
-- **Canvas & Surfaces (`#F8FAFC` / `#FFFFFF` / `#F1F5F9`)**: Cool slate canvas separating pure white header and elevated cards.
-- **Text Hierarchy (`#0F172A`, `#1E293B`, `#475569`, `#64748B`)**: High-contrast slate scale for titles, body copy, and secondary metadata.
+- **Primary / Tutor Agent (`#2563EB`, `#1D4ED8`, `#EFF6FF`, `#BFDBFE`, `#DBEAFE`)**: Brand badge, Tutor card header bar, primary submission CTA, and Tutor status pill.
+- **Guide Agent (`#059669`, `#10B981`, `#047857`, `#065F46`, `#ECFDF5`, `#D1FAE5`, `#A7F3D0`)**: Floating chat FAB, chat header, agent avatar, hint prompt chips, and inline hint trigger link.
+- **Problems Card Accent (`#4F46E5` on `#EEF2FF`)**: Home Problems entry card icon container and CTA label.
+- **Dashboard Card Accent (`#D97706` on `#FFFBEB`)**: Performance metrics icon container and CTA label.
+- **Canvas, Surfaces & Code Block (`#F8FAFC` / `#FFFFFF` / `#F1F5F9` / `#0F172A`)**: Cool slate canvas separating pure white cards, subtle tinted inner challenge panel (`#F8FAFC`), and high-contrast `#0F172A` code block for logical premises and conclusions.
+- **Text Hierarchy (`#0F172A`, `#1E293B`, `#334155`, `#475569`, `#64748B`, `#94A3B8`)**: High-contrast slate scale for titles, body copy, metadata, and input placeholders.
 
 ## Typography
-All UI copy on TutorIA screens uses **Inter** with tight display tracking (`-0.9px`) on the 36px welcome headline, 18px semi-bold card titles, 14px slate descriptions, and 12px medium/semibold badges and card CTAs.
+All UI copy on TutorIA screens uses **Inter** (`400`, `500`, `600`, `700`), with monospaced rendering for logical formulas inside the `#0F172A` challenge box and inference logs.
 
 ## Layout
-- Full-viewport column shell (`min-h-screen flex flex-col`) with a sticky/fixed-height `64px` top header (`px-8` on desktop, responsive horizontal padding on smaller viewports).
-- Main workspace centers a `max-w-[672px]` container vertically and horizontally with `32px` vertical rhythm between the welcome header and the 2-column card row (`gap-5`, collapsing to 1 column on narrow mobile screens).
+- Full-viewport column shell (`min-h-screen flex flex-col bg-[#f8fafc]`) with a `64px` white top header (`TutorHeader`) that optionally displays a centered challenge pill (`Desafio #N`).
+- **Home (`01`)**: Centered `max-w-[672px]` container with welcome headline and 2-column action cards (`gap-5`).
+- **Tutor Environment (`02` / `03`)**: Centered `max-w-[768px]` Tutor card with generous vertical whitespace, compact inline logical symbol bar inside the solution area, unobtrusive modal/drawer access to the Problem Bank and Manual Problem Creator, and a fixed bottom-right floating Guide Agent chat launcher + expandable `384px` chat panel.
 
 ## Elevation & Depth
-- Flat tonal contrast between the `#F8FAFC` canvas and `#FFFFFF` cards, paired with crisp `1px` `#E2E8F0` borders and minimal ambient drop shadow (`0px 1px 1px rgba(0,0,0,0.05)`).
-- Interactive hover states gently strengthen border contrast and elevation while respecting `prefers-reduced-motion`.
+- Clean `1px` `#E2E8F0` borders with subtle `0px 1px 2px rgba(0,0,0,0.05)` card elevation.
+- Floating chat button uses `0px 10px 15px -3px rgba(0,0,0,0.1)` and the expanded Guide chat panel uses `0px 25px 50px -12px rgba(0,0,0,0.25)` to sit crisply above the workspace.
 
 ## Shapes
-- **Cards**: `16px` radius (`rounded-2xl`) for primary navigation cards.
-- **Icon Badges & Brand Mark**: `12px` radius (`rounded-xl`), `36×36` (brand) and `44×44` (card icons).
-- **Header Pills**: Full pill radius (`9999px`) for navigation buttons and agent status indicators.
+- **Cards & Chat Panel**: `16px` (`rounded-[16px]`).
+- **Buttons, Inputs & Icon Tiles**: `12px` (`rounded-[12px]`).
+- **Challenge Formula Block & Quick Chips**: `8px` (`rounded-[8px]`).
+- **Pills, Badges & Floating Chat FAB**: Full pill (`9999px`).
 
 ## Components
-- **TutorHeader**: 64px top bar with left-aligned brand identity (`T` badge + `TutorIA` + `Sistema Tutor Multiagente`) and right-aligned `Dashboard` button plus `Agente Tutor` and `Agente Guia (Dicas)` status pills.
-- **HomeActionCard**: Interactive anchor card (`min-h-[218px]`, `p-6`) displaying a `44×44` tinted icon tile, title, concise description, and bottom-aligned directional CTA (`→`).
+- **TutorHeader**: 64px top bar with left-aligned brand identity, optional center challenge indicator pill (`Desafio #N`), and right-aligned Dashboard button + active agent pills.
+- **TutorEnvironmentCard**: White `max-w-[768px]` card with blue `#2563EB` header (`Agente Tutor Inteligente` + `Gerar Problema`), challenge metadata & `#0F172A` logical argument block, inline logical symbol bar, solution textarea, hint link (`💡 Travou? Abrir chat do Agente Guia`), and primary CTA (`Enviar Solução para o STI →`) plus optional Pipeline 1/2 execution controls.
+- **FloatingGuideChat**: Bottom-right `#059669` pill launcher (`Agente Guia (Chat)`) that toggles the `384px` emerald-headed chat panel with hint counter badge, conversation bubbles, quick-hint chips (`Por onde começar?`, `Dica`), and message composer.
+- **ProblemBankModal / ManualProblemModal**: Light-themed Figma-styled overlays allowing learners to browse/filter/select challenges from `/problems` or compose custom logical arguments without cluttering the clean Screen 02 workspace.
 
 ## Do's and Don'ts
-- **Do** preserve exact Figma tokens, typography (`Inter`), and the downloaded SVG icon (`24×24`) for the Problems card.
-- **Do** keep existing legacy routes (`/pratica`, `/problemas`, `/resultados`, `/metricas`, `/avaliar`) intact and reachable without breaking the dark `logica` DaisyUI theme used on those views.
-- **Don't** leave temporary Figma MCP asset URLs in source files; always import local assets from `webapp/src/assets/`.
-- **Don't** sacrifice keyboard accessibility (`<a>` links, visible focus rings) for static div click handlers.
+- **Do** use the Figma light slate/blue/emerald color system across all TutorIA practice components, modals, symbol bars, and result panels.
+- **Do** preserve exact downloaded Figma SVGs at their native icon sizes (`24×24`, `20×20`, `16×16`).
+- **Don't** mix legacy dark/yellow DaisyUI card styles into the TutorIA light environment.
+- **Don't** overlap the floating Guide chat button with a separate fixed keyboard bar; keep logical symbols integrated inline with the input area.

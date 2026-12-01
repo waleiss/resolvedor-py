@@ -17,11 +17,13 @@ const routes = {
   '/avaliar': Evaluate
 };
 
-const isHome = $derived($location === '/' || $location === '');
+const usesTutorLayout = $derived(
+  $location === '/' || $location === '' || $location === '/pratica'
+);
 </script>
 
 <div class="min-h-screen flex flex-col">
-  {#if !isHome}
+  {#if !usesTutorLayout}
     <Navbar />
   {/if}
   <div class="flex flex-col flex-1">
