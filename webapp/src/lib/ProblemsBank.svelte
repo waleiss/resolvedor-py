@@ -34,7 +34,7 @@
       sentences: JSON.stringify(problem.sentences),
       conclusion: problem.conclusion
     });
-    window.location.href = `/#/?${params.toString()}`;
+    window.location.href = `/#/pratica?${params.toString()}`;
   }
   
   async function quickRun(pipeline: 1 | 2) {

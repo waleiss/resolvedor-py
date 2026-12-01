@@ -120,3 +120,42 @@ export async function saveQualitativeEvaluation(filename: string, evaluator: str
   if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
   return response.json();
 }
+
+export async function evaluateSolution(
+  premises: string[],
+  conclusion: string,
+  inferences: string[]
+): Promise<{ log: string[] }> {
+  const response = await fetch(`${API_BASE_URL}/evaluatejson`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ premises, conclusion, inferences }),
+  });
+
+  if (!response.ok) {
+    const errorBody = await response.text();
+    throw new Error(`Erro ${response.status}: ${errorBody}`);
+  }
+
+  return response.json();
+}
+
+export async function createProblem(payload: {
+  description: string;
+  sentences: string[];
+  conclusion: string;
+  difficulty?: string;
+}): Promise<{ success: boolean; problem?: SavedProblem; error?: string }> {
+  const response = await fetch(`${API_BASE_URL}/problems`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+
+  if (!response.ok) {
+    const errorBody = await response.text();
+    throw new Error(`Erro ${response.status}: ${errorBody}`);
+  }
+
+  return response.json();
+}

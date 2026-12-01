@@ -27,6 +27,12 @@
           </a>
         </li>
         <li>
+          <a href="#/pratica" class="flex items-center gap-2">
+            <span class="material-symbols-outlined text-[20px]">edit_note</span>
+            Prática
+          </a>
+        </li>
+        <li>
           <a href="#/problemas" class="flex items-center gap-2">
             <span class="material-symbols-outlined text-[20px]">quiz</span>
             Problemas
@@ -39,7 +45,7 @@
           </a>
         </li>
         <li>
-          <a href="#/metrics" class="flex items-center gap-2">
+          <a href="#/metricas" class="flex items-center gap-2">
             <span class="material-symbols-outlined text-[20px]">insights</span>
             Métricas
           </a>
@@ -53,6 +59,12 @@
         <a href="#/" class="hover:text-primary flex items-center gap-1">
           <span class="material-symbols-outlined text-[20px]">home</span>
           Home
+        </a>
+      </li>
+      <li>
+        <a href="#/pratica" class="hover:text-primary flex items-center gap-1">
+          <span class="material-symbols-outlined text-[20px]">edit_note</span>
+          Prática
         </a>
       </li>
       <li>
