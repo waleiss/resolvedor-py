@@ -1,6 +1,6 @@
 import type { Argument, ExperimentListItem, Experiment, SavedProblem } from '../types';
 
-const API_BASE_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3001';
+const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001';
 
 export async function submitToPipeline1(argument: Argument): Promise<any> {
   const response = await fetch(`${API_BASE_URL}/pipeline1`, {
@@ -367,6 +367,50 @@ export async function deleteInteractions(
   if (!response.ok) {
     throw new ApiError(
       await parseErrorMessage(response, 'Erro ao limpar histórico.'),
+      response.status
+    );
+  }
+  return response.json();
+}
+
+export interface GuideChatPayload {
+  problemTitle: string;
+  premises: string[];
+  conclusion: string;
+  userMessage: string;
+  history: Array<{ sender: 'agent' | 'student'; text: string }>;
+  lastAttemptSolution?: string;
+  lastEvaluationErrors?: string[];
+  hintNumber: number;
+}
+
+export interface GuideChatResponse {
+  reply: string;
+  mode: 'llm' | 'fallback';
+  provider: string;
+  model: string;
+}
+
+export async function askGuideAgent(
+  payload: GuideChatPayload,
+  token?: string | null
+): Promise<GuideChatResponse> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  const response = await fetch(`${API_BASE_URL}/guide/chat`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(payload),
+  });
+
+  if (!response.ok) {
+    throw new ApiError(
+      await parseErrorMessage(response, 'Erro ao consultar o Agente Guia.'),
       response.status
     );
   }

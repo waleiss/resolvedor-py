@@ -26,6 +26,10 @@ services:
       MONGODB_URI: ${MONGODB_URI:-mongodb://mongo:27017/tcc}
       MONGODB_DB_NAME: ${MONGODB_DB_NAME:-tcc}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GUIDE_LLM_PROVIDER: ${GUIDE_LLM_PROVIDER:-gemini}
+      GUIDE_LLM_MODEL: ${GUIDE_LLM_MODEL:-gemini-2.5-flash}
+      GUIDE_API_KEY: ${GUIDE_API_KEY:-}
+      GUIDE_BASE_URL: ${GUIDE_BASE_URL:-}
       AUTH_SECRET_KEY: ${AUTH_SECRET_KEY:-tutoria-dev-secret-change-in-production}
     depends_on:
       mongo:
