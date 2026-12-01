@@ -159,3 +159,216 @@ export async function createProblem(payload: {
 
   return response.json();
 }
+
+export interface ApiStudentProfile {
+  id: string;
+  name: string;
+  email: string;
+  birthDate: string;
+  createdAt: string;
+}
+
+export interface ApiProblemProgress {
+  problemId: string;
+  title: string;
+  topic: string;
+  status: 'concluido' | 'pendente';
+  successes: number;
+  errors: number;
+  hints: number;
+  updatedAt: number;
+}
+
+export interface ApiInteractionEvent {
+  id: string;
+  type: 'acerto' | 'dica' | 'erro';
+  problemId: string;
+  problemTitle: string;
+  description: string;
+  time: string;
+  timestamp: number;
+}
+
+export class ApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function parseErrorMessage(response: Response, fallback: string): Promise<string> {
+  try {
+    const data = await response.json();
+    if (data && typeof data.error === 'string' && data.error.trim()) {
+      return data.error;
+    }
+  } catch {
+    // Ignore invalid JSON error bodies
+  }
+  return fallback;
+}
+
+function authHeaders(token: string): Record<string, string> {
+  return {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${token}`,
+  };
+}
+
+export async function registerStudent(payload: {
+  name: string;
+  email: string;
+  birthDate: string;
+  password: string;
+}): Promise<{ token: string; user: ApiStudentProfile }> {
+  const response = await fetch(`${API_BASE_URL}/auth/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+
+  if (!response.ok) {
+    throw new ApiError(
+      await parseErrorMessage(response, 'Não foi possível concluir o cadastro.'),
+      response.status
+    );
+  }
+  return response.json();
+}
+
+export async function loginStudent(payload: {
+  email: string;
+  password: string;
+}): Promise<{ token: string; user: ApiStudentProfile }> {
+  const response = await fetch(`${API_BASE_URL}/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+
+  if (!response.ok) {
+    throw new ApiError(
+      await parseErrorMessage(response, 'E-mail ou senha inválidos.'),
+      response.status
+    );
+  }
+  return response.json();
+}
+
+export async function fetchCurrentStudent(token: string): Promise<{ user: ApiStudentProfile }> {
+  const response = await fetch(`${API_BASE_URL}/auth/me`, {
+    method: 'GET',
+    headers: authHeaders(token),
+  });
+
+  if (!response.ok) {
+    throw new ApiError(
+      await parseErrorMessage(response, 'Sessão expirada.'),
+      response.status
+    );
+  }
+  return response.json();
+}
+
+export async function updateStudentProfile(
+  token: string,
+  payload: { name: string; email: string; birthDate: string }
+): Promise<{ user: ApiStudentProfile }> {
+  const response = await fetch(`${API_BASE_URL}/auth/profile`, {
+    method: 'PUT',
+    headers: authHeaders(token),
+    body: JSON.stringify(payload),
+  });
+
+  if (!response.ok) {
+    throw new ApiError(
+      await parseErrorMessage(response, 'Não foi possível atualizar o perfil.'),
+      response.status
+    );
+  }
+  return response.json();
+}
+
+export async function updateStudentPassword(
+  token: string,
+  payload: { currentPassword: string; newPassword: string }
+): Promise<{ success: boolean }> {
+  const response = await fetch(`${API_BASE_URL}/auth/password`, {
+    method: 'PUT',
+    headers: authHeaders(token),
+    body: JSON.stringify(payload),
+  });
+
+  if (!response.ok) {
+    throw new ApiError(
+      await parseErrorMessage(response, 'Não foi possível alterar a senha.'),
+      response.status
+    );
+  }
+  return response.json();
+}
+
+export async function fetchLearningSummary(
+  token: string
+): Promise<{ problems: Record<string, ApiProblemProgress>; events: ApiInteractionEvent[] }> {
+  const response = await fetch(`${API_BASE_URL}/interactions`, {
+    method: 'GET',
+    headers: authHeaders(token),
+  });
+
+  if (!response.ok) {
+    throw new ApiError(
+      await parseErrorMessage(response, 'Erro ao carregar histórico.'),
+      response.status
+    );
+  }
+  return response.json();
+}
+
+export async function saveInteraction(
+  token: string,
+  payload: {
+    type: 'acerto' | 'dica' | 'erro';
+    problemId: string;
+    problemTitle: string;
+    topic: string;
+    description: string;
+    time: string;
+  }
+): Promise<{
+  event: ApiInteractionEvent;
+  problems: Record<string, ApiProblemProgress>;
+  events: ApiInteractionEvent[];
+}> {
+  const response = await fetch(`${API_BASE_URL}/interactions`, {
+    method: 'POST',
+    headers: authHeaders(token),
+    body: JSON.stringify(payload),
+  });
+
+  if (!response.ok) {
+    throw new ApiError(
+      await parseErrorMessage(response, 'Erro ao salvar interação.'),
+      response.status
+    );
+  }
+  return response.json();
+}
+
+export async function deleteInteractions(
+  token: string
+): Promise<{ problems: Record<string, ApiProblemProgress>; events: ApiInteractionEvent[] }> {
+  const response = await fetch(`${API_BASE_URL}/interactions`, {
+    method: 'DELETE',
+    headers: authHeaders(token),
+  });
+
+  if (!response.ok) {
+    throw new ApiError(
+      await parseErrorMessage(response, 'Erro ao limpar histórico.'),
+      response.status
+    );
+  }
+  return response.json();
+}
