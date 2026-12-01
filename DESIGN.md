@@ -1,10 +1,11 @@
 ---
 version: alpha
 name: TutorIA — Sistema Tutor Multiagente
-description: Design tokens and UI language extracted from the TutorIA Figma file (Projeto-IA-Mestrado, Telas 01, 02 e 03).
+description: Design tokens and UI language extracted from the TutorIA Figma file (Projeto-IA-Mestrado, Telas 01, 02, 03 e 04).
 colors:
   primary: "#2563EB"
   primary-soft: "#EFF6FF"
+  primary-badge: "#DBEAFE"
   primary-border: "#BFDBFE"
   primary-text: "#1D4ED8"
   primary-subtitle: "#DBEAFE"
@@ -18,8 +19,13 @@ colors:
   guide-border: "#A7F3D0"
   guide-text: "#047857"
   guide-chip-text: "#065F46"
+  error-strong: "#E11D48"
+  error-soft: "#FFF1F2"
+  error-badge: "#FFE4E6"
+  error-text: "#BE123C"
   dashboard-accent: "#D97706"
   dashboard-soft: "#FFFBEB"
+  dashboard-badge: "#FEF3C7"
   surface: "#FFFFFF"
   background: "#F8FAFC"
   surface-muted: "#F1F5F9"
@@ -194,6 +200,7 @@ All UI copy on TutorIA screens uses **Inter** (`400`, `500`, `600`, `700`), with
 - **TutorEnvironmentCard**: White `max-w-[768px]` card with blue `#2563EB` header (`Agente Tutor Inteligente` + `Gerar Problema`), challenge metadata & `#0F172A` logical argument block, inline logical symbol bar, solution textarea, hint link (`💡 Travou? Abrir chat do Agente Guia`), and primary CTA (`Enviar Solução para o STI →`) plus optional Pipeline 1/2 execution controls.
 - **FloatingGuideChat**: Bottom-right `#059669` pill launcher (`Agente Guia (Chat)`) that toggles the `384px` emerald-headed chat panel with hint counter badge, conversation bubbles, quick-hint chips (`Por onde começar?`, `Dica`), and message composer.
 - **ProblemBankModal / ManualProblemModal**: Light-themed Figma-styled overlays allowing learners to browse/filter/select challenges from `/problems` or compose custom logical arguments without cluttering the clean Screen 02 workspace.
+- **Footer**: Persistent bottom bar rendered across all routes (`TutorIA • Sistema Tutor Multiagente • Projeto da disciplina de IA — Mestrado` + quick links `Início`, `Prática`, `Dashboard`), styled in white `#FFFFFF` with `#E2E8F0` top border on TutorIA screens and automatically adapted to the dark `logica` theme on legacy views.
 
 ## Do's and Don'ts
 - **Do** use the Figma light slate/blue/emerald color system across all TutorIA practice components, modals, symbol bars, and result panels.

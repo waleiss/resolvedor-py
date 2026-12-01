@@ -1,514 +1,473 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
-  import { getExperimentsWithAnalysis } from './api';
-  import type { Experiment, AnalysisErrorType } from '../types';
+import { onMount } from 'svelte';
+import { getExperimentsWithAnalysis, getProblems } from './api';
+import { learningStore } from './learningStore';
+import type { Experiment, SavedProblem } from '../types';
+import TutorHeader from './TutorHeader.svelte';
+import ExperimentsMetricsPanel from './ExperimentsMetricsPanel.svelte';
+import kpiCheckIcon from '../assets/kpi-check-icon.svg';
+import kpiErrorIcon from '../assets/kpi-error-icon.svg';
+import kpiHintIcon from '../assets/kpi-hint-icon.svg';
 
-  type TeamKey = 'agent_w' | 'gemini';
-  type DifficultyKey = 'easy' | 'medium' | 'hard' | 'unknown';
-  type StructureKey =
-    | 'Muitos Modus Ponens'
-    | 'Muitas negações'
-    | 'De Morgan'
-    | 'Disjunção'
-    | 'Mista / Outros';
+interface DashboardProblemRow {
+  id: string;
+  title: string;
+  topic: string;
+  status: 'concluido' | 'pendente';
+  errors: number;
+  hints: number;
+}
 
-  interface BucketStats {
-    total: number;
-    analyzed: number;
-    success: number;
-    fullyCorrect: number;
-    conclusionCorrect: number;
-    validRatioSum: number;
-    stepsSum: number;
+const FALLBACK_CATALOG: SavedProblem[] = [
+  {
+    id: 'local-1',
+    description: 'Dedução Direta com Modus Ponens',
+    sentences: ['p → q', 'p'],
+    conclusion: 'q',
+    difficulty: 'easy',
+    created_at: ''
+  },
+  {
+    id: 'local-2',
+    description: 'Encadeamento com Silogismo Hipotético',
+    sentences: ['p → q', 'q → r', 'p'],
+    conclusion: 'r',
+    difficulty: 'medium',
+    created_at: ''
+  },
+  {
+    id: 'local-3',
+    description: 'Refutação com Modus Tollens e Silogismo Disjuntivo',
+    sentences: ['p ∨ q', 'p → r', '¬r'],
+    conclusion: 'q',
+    difficulty: 'hard',
+    created_at: ''
+  }
+];
+
+let activeTab = $state<'learning' | 'experiments'>('learning');
+let bankProblems = $state<SavedProblem[]>([]);
+let experiments = $state<Experiment[]>([]);
+let experimentsLoading = $state(true);
+let experimentsError = $state('');
+
+function formatDifficultyLabel(difficulty?: string): string {
+  const key = (difficulty ?? 'medium').toLowerCase();
+  if (key === 'easy') return 'Fácil';
+  if (key === 'hard') return 'Difícil';
+  return 'Médio';
+}
+
+const problemRows = $derived.by<DashboardProblemRow[]>(() => {
+  const state = $learningStore;
+  const catalog = bankProblems.length > 0 ? bankProblems : FALLBACK_CATALOG;
+  const seen = new Set<string>();
+  const rows: DashboardProblemRow[] = [];
+
+  for (const problem of catalog) {
+    seen.add(problem.id);
+    const tracked = state.problems[problem.id];
+    rows.push({
+      id: problem.id,
+      title: problem.description,
+      topic: `Lógica Proposicional • ${formatDifficultyLabel(problem.difficulty)}`,
+      status: tracked?.status ?? 'pendente',
+      errors: tracked?.errors ?? 0,
+      hints: tracked?.hints ?? 0
+    });
   }
 
-  interface TeamStats extends BucketStats {
-    difficulties: Record<string, BucketStats>;
-    structures: Record<string, BucketStats>;
-    errors: Record<string, number>;
-  }
-
-  interface MetricsState {
-    agent_w: TeamStats;
-    gemini: TeamStats;
-  }
-
-  const overallRows = [
-    { key: 'success', label: 'Taxa de sucesso' },
-    { key: 'fullyCorrect', label: 'Taxa de correção completa' },
-    { key: 'conclusionCorrect', label: 'Taxa de conclusão correta' },
-    { key: 'validSteps', label: 'Percentual de passos válidos' },
-    { key: 'avgSteps', label: 'Número médio de passos' },
-  ] as const;
-
-  const difficultyRows: DifficultyKey[] = ['easy', 'medium', 'hard'];
-  const difficultyLabels: Record<DifficultyKey, string> = {
-    easy: 'Fácil',
-    medium: 'Médio',
-    hard: 'Difícil',
-    unknown: 'Sem classificação',
-  };
-  const structureRows: StructureKey[] = [
-    'Muitos Modus Ponens',
-    'Muitas negações',
-    'De Morgan',
-    'Disjunção',
-    'Mista / Outros',
-  ];
-  const errorRows: AnalysisErrorType[] = [
-    'aplicação inválida de regra',
-    'regra inexistente',
-    'conclusão não alcançada',
-    'uso incorreto de referência a linhas anteriores',
-  ];
-
-  const teamLabels: Record<TeamKey, string> = {
-    agent_w: 'Agente W',
-    gemini: 'Gemini',
-  };
-
-  let loading = true;
-  let error = '';
-  let experiments: Experiment[] = [];
-  let metrics: MetricsState = createEmptyMetricsState();
-
-  onMount(async () => {
-    await loadMetrics();
-  });
-
-  async function loadMetrics() {
-    loading = true;
-    error = '';
-
-    try {
-      experiments = await getExperimentsWithAnalysis();
-      metrics = buildMetrics(experiments);
-    } catch (e) {
-      error = e instanceof Error ? e.message : 'Erro ao carregar métricas';
-    } finally {
-      loading = false;
+  for (const tracked of Object.values(state.problems)) {
+    if (!seen.has(tracked.problemId)) {
+      rows.unshift({
+        id: tracked.problemId,
+        title: tracked.title,
+        topic: tracked.topic,
+        status: tracked.status,
+        errors: tracked.errors,
+        hints: tracked.hints
+      });
     }
   }
 
-  function createEmptyBucket(): BucketStats {
-    return {
-      total: 0,
-      analyzed: 0,
-      success: 0,
-      fullyCorrect: 0,
-      conclusionCorrect: 0,
-      validRatioSum: 0,
-      stepsSum: 0,
-    };
+  return rows;
+});
+
+const totalSuccesses = $derived(
+  Object.values($learningStore.problems).reduce((sum, item) => sum + item.successes, 0)
+);
+
+const totalErrors = $derived(
+  Object.values($learningStore.problems).reduce((sum, item) => sum + item.errors, 0)
+);
+
+const totalHints = $derived(
+  Object.values($learningStore.problems).reduce((sum, item) => sum + item.hints, 0)
+);
+
+const interactionEvents = $derived($learningStore.events);
+
+async function loadExperiments() {
+  experimentsLoading = true;
+  experimentsError = '';
+  try {
+    experiments = await getExperimentsWithAnalysis();
+  } catch (err) {
+    experimentsError = err instanceof Error ? err.message : 'Erro ao carregar experimentos';
+  } finally {
+    experimentsLoading = false;
   }
+}
 
-  function createEmptyTeamStats(): TeamStats {
-    return {
-      ...createEmptyBucket(),
-      difficulties: {},
-      structures: {},
-      errors: {},
-    };
+async function loadProblemsCatalog() {
+  try {
+    bankProblems = await getProblems();
+  } catch {
+    // Fallback catalog keeps Dashboard functional when backend is offline
   }
+}
 
-  function createEmptyMetricsState(): MetricsState {
-    return {
-      agent_w: createEmptyTeamStats(),
-      gemini: createEmptyTeamStats(),
-    };
-  }
-
-  function getTeamKey(experiment: Experiment): TeamKey {
-    return experiment.solver?.type === 'llm' ? 'gemini' : 'agent_w';
-  }
-
-  function normalizeDifficulty(value?: string): DifficultyKey {
-    const normalized = value?.toLowerCase?.() ?? '';
-
-    if (normalized === 'easy' || normalized === 'medium' || normalized === 'hard') {
-      return normalized;
-    }
-
-    return 'unknown';
-  }
-
-  function getStructureKey(experiment: Experiment): StructureKey {
-    const text = [
-      experiment.problem?.description ?? '',
-      ...(experiment.problem?.sentences ?? []),
-      experiment.problem?.conclusion ?? '',
-    ].join(' ');
-
-    const implicationCount = (text.match(/→/g) ?? []).length;
-    const negationCount = (text.match(/¬/g) ?? []).length;
-    const disjunctionCount = (text.match(/∨/g) ?? []).length;
-    const conjunctionCount = (text.match(/∧/g) ?? []).length;
-
-    const hasDeMorganPattern = /¬\s*\([^)]*[∧∨][^)]*\)/.test(text) || (negationCount >= 1 && conjunctionCount + disjunctionCount >= 1);
-
-    if (hasDeMorganPattern) {
-      return 'De Morgan';
-    }
-
-    if (negationCount >= 3) {
-      return 'Muitas negações';
-    }
-
-    if (disjunctionCount >= 2) {
-      return 'Disjunção';
-    }
-
-    if (implicationCount >= 2) {
-      return 'Muitos Modus Ponens';
-    }
-
-    return 'Mista / Outros';
-  }
-
-  function ensureBucket(container: Record<string, BucketStats>, key: string): BucketStats {
-    if (!container[key]) {
-      container[key] = createEmptyBucket();
-    }
-
-    return container[key];
-  }
-
-  function accumulateBucket(bucket: BucketStats, experiment: Experiment) {
-    bucket.total += 1;
-
-    if (experiment.solver_output?.success) {
-      bucket.success += 1;
-    }
-
-    if (!experiment.analysis) {
-      return;
-    }
-
-    bucket.analyzed += 1;
-
-    if (experiment.analysis.is_fully_correct) {
-      bucket.fullyCorrect += 1;
-    }
-
-    if (experiment.analysis.reaches_target_conclusion) {
-      bucket.conclusionCorrect += 1;
-    }
-
-    const steps = experiment.analysis.num_steps;
-    const validSteps = experiment.analysis.num_valid_steps;
-
-    if (steps > 0) {
-      bucket.validRatioSum += validSteps / steps;
-    }
-
-    bucket.stepsSum += steps;
-  }
-
-  function buildMetrics(source: Experiment[]): MetricsState {
-    const state = createEmptyMetricsState();
-
-    for (const experiment of source) {
-      const teamKey = getTeamKey(experiment);
-      const team = state[teamKey];
-
-      team.total += 1;
-
-      if (experiment.solver_output?.success) {
-        team.success += 1;
-      }
-
-      if (experiment.analysis) {
-        team.analyzed += 1;
-
-        if (experiment.analysis.is_fully_correct) {
-          team.fullyCorrect += 1;
-        }
-
-        if (experiment.analysis.reaches_target_conclusion) {
-          team.conclusionCorrect += 1;
-        }
-
-        const steps = experiment.analysis.num_steps;
-        const validSteps = experiment.analysis.num_valid_steps;
-
-        if (steps > 0) {
-          team.validRatioSum += validSteps / steps;
-        }
-
-        team.stepsSum += steps;
-      }
-
-      const difficultyBucket = ensureBucket(team.difficulties, normalizeDifficulty(experiment.problem?.difficulty));
-      accumulateBucket(difficultyBucket, experiment);
-
-      const structureBucket = ensureBucket(team.structures, getStructureKey(experiment));
-      accumulateBucket(structureBucket, experiment);
-
-      if (experiment.analysis?.error_type) {
-        const errorKey = experiment.analysis.error_type;
-        team.errors[errorKey] = (team.errors[errorKey] ?? 0) + 1;
-      }
-    }
-
-    return state;
-  }
-
-  function formatPercent(value: number, total: number): string {
-    if (!total) {
-      return '—';
-    }
-
-    return `${((value / total) * 100).toFixed(1)}%`;
-  }
-
-  function formatAverage(value: number, total: number): string {
-    if (!total) {
-      return '—';
-    }
-
-    return (value / total).toFixed(2);
-  }
-
-  function getMetricValue(stats: TeamStats, metric: string): string {
-    switch (metric) {
-      case 'success':
-        return formatPercent(stats.success, stats.total);
-      case 'fullyCorrect':
-        return formatPercent(stats.fullyCorrect, stats.analyzed);
-      case 'conclusionCorrect':
-        return formatPercent(stats.conclusionCorrect, stats.analyzed);
-      case 'validSteps':
-        return formatPercent(stats.validRatioSum, stats.analyzed);
-      case 'avgSteps':
-        return formatAverage(stats.stepsSum, stats.analyzed);
-      default:
-        return '—';
-    }
-  }
-
-  function getBucketSummary(bucket: BucketStats): string {
-    return [
-      `Sucesso: ${formatPercent(bucket.success, bucket.total)}`,
-      `Correção: ${formatPercent(bucket.fullyCorrect, bucket.analyzed)}`,
-      `Conclusão: ${formatPercent(bucket.conclusionCorrect, bucket.analyzed)}`,
-      `Passos válidos: ${formatPercent(bucket.validRatioSum, bucket.analyzed)}`,
-      `Média de passos: ${formatAverage(bucket.stepsSum, bucket.analyzed)}`,
-    ].join('\n');
-  }
-
-  function getErrorRowsTotal(stats: TeamStats): number {
-    return Object.values(stats.errors).reduce((sum, value) => sum + value, 0);
-  }
-
-  function getBucket(stats: TeamStats, category: string, bucketMap: 'difficulties' | 'structures'): BucketStats {
-    return stats[bucketMap][category] ?? createEmptyBucket();
-  }
-
-  function formatErrorCell(stats: TeamStats, errorType: AnalysisErrorType): string {
-    const totalErrors = getErrorRowsTotal(stats);
-    const count = stats.errors[errorType] ?? 0;
-
-    if (!totalErrors) {
-      return '—';
-    }
-
-    return `${count} (${formatPercent(count, totalErrors)})`;
-  }
+onMount(() => {
+  loadProblemsCatalog();
+  loadExperiments();
+});
 </script>
 
-<div class="container mx-auto p-4 space-y-6">
-  <div class="flex flex-col gap-2 md:flex-row md:items-end md:justify-between">
-    <div>
-      <h1 class="text-3xl font-bold">Métricas</h1>
-      <p class="opacity-70">Resumo comparativo entre Agente W e Gemini usando métricas quantitativas dos experimentos.</p>
-    </div>
+<div class="tutor-dashboard flex-1 w-full flex flex-col bg-[#f8fafc] text-[#0f172a]">
+  <TutorHeader />
 
-    <button class="btn btn-primary" on:click={loadMetrics} disabled={loading}>
-      {#if loading}
-        <span class="loading loading-spinner loading-sm"></span>
+  <main class="flex-1 flex flex-col items-center px-4 sm:px-8 py-[24px] pb-12">
+    <div class="w-full max-w-[896px] flex flex-col gap-[24px]">
+      <!-- Cabeçalho Dashboard (Tela 04 Figma) -->
+      <section
+        aria-label="Cabeçalho do Dashboard"
+        class="bg-white border border-[#e2e8f0] rounded-[16px] shadow-[0px_1px_1px_rgba(0,0,0,0.05)] p-[24px] flex items-center gap-4 w-full"
+      >
+        <div class="flex items-center gap-[12px] min-w-0">
+          <div
+            class="bg-[#fef3c7] rounded-[16px] size-[48px] flex items-center justify-center shrink-0"
+            aria-hidden="true"
+          >
+            <span class="text-[24px] leading-[32px] text-[#d97706]">📊</span>
+          </div>
+
+          <div class="min-w-0">
+            <h1 class="font-bold text-[24px] leading-[32px] text-[#0f172a]">
+              Dashboard de Aprendizagem
+            </h1>
+            <p class="font-normal text-[14px] leading-[20px] text-[#64748b]">
+              Métricas atualizadas em tempo real conforme suas interações com os agentes
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <!-- Abas: Aprendizagem (Tela 04) + Experimentos (Agente W × Gemini) -->
+      <div class="flex flex-wrap items-center justify-between gap-3 w-full">
+        <div
+          role="tablist"
+          aria-label="Visões do Dashboard"
+          class="inline-flex flex-wrap items-center p-1 rounded-[12px] bg-white border border-[#e2e8f0] shadow-[0px_1px_1px_rgba(0,0,0,0.04)] gap-1"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'learning'}
+            onclick={() => (activeTab = 'learning')}
+            class="px-4 py-2 rounded-[9px] text-[13px] font-semibold transition-colors cursor-pointer {activeTab === 'learning'
+              ? 'bg-[#2563eb] text-white shadow-[0_1px_2px_rgba(37,99,235,0.25)]'
+              : 'text-[#475569] hover:text-[#0f172a] hover:bg-[#f8fafc]'}"
+          >
+            Aprendizagem (Tempo Real)
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'experiments'}
+            onclick={() => (activeTab = 'experiments')}
+            class="inline-flex items-center gap-2 px-4 py-2 rounded-[9px] text-[13px] font-semibold transition-colors cursor-pointer {activeTab === 'experiments'
+              ? 'bg-[#2563eb] text-white shadow-[0_1px_2px_rgba(37,99,235,0.25)]'
+              : 'text-[#475569] hover:text-[#0f172a] hover:bg-[#f8fafc]'}"
+          >
+            <span>Experimentos (Agente W × Gemini)</span>
+            {#if experiments.length > 0}
+              <span
+                class="px-1.5 py-0.5 rounded-full text-[11px] font-semibold {activeTab === 'experiments'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-[#f1f5f9] text-[#475569]'}"
+              >
+                {experiments.length}
+              </span>
+            {/if}
+          </button>
+        </div>
+
+        {#if activeTab === 'learning' && interactionEvents.length > 0}
+          <button
+            type="button"
+            onclick={() => learningStore.clear()}
+            class="text-[12px] font-medium text-[#64748b] hover:text-[#e11d48] transition-colors cursor-pointer"
+          >
+            Limpar histórico local
+          </button>
+        {/if}
+      </div>
+
+      {#if activeTab === 'learning'}
+        <!-- 3 Cards KPIs (Tela 04 Figma) -->
+        <section aria-label="Indicadores de desempenho" class="grid grid-cols-1 sm:grid-cols-3 gap-[16px] w-full">
+          <!-- Acertos -->
+          <div
+            class="bg-white border border-[#e2e8f0] rounded-[16px] shadow-[0px_1px_1px_rgba(0,0,0,0.05)] p-[24px] flex items-center justify-between gap-3"
+          >
+            <div class="flex flex-col gap-[4px]">
+              <span
+                class="font-semibold text-[12px] leading-[16px] tracking-[0.6px] uppercase text-[#94a3b8]"
+              >
+                Acertos (Tutor)
+              </span>
+              <span class="font-bold text-[30px] leading-[36px] text-[#059669] pt-[2px]">
+                {totalSuccesses}
+              </span>
+              <span class="font-normal text-[12px] leading-[16px] text-[#64748b]">
+                Problemas resolvidos
+              </span>
+            </div>
+
+            <div
+              class="bg-[#ecfdf5] rounded-[12px] size-[48px] flex items-center justify-center shrink-0"
+              aria-hidden="true"
+            >
+              <img
+                src={kpiCheckIcon}
+                alt=""
+                width="24"
+                height="24"
+                class="block w-[24px] h-[24px] shrink-0"
+              />
+            </div>
+          </div>
+
+          <!-- Erros -->
+          <div
+            class="bg-white border border-[#e2e8f0] rounded-[16px] shadow-[0px_1px_1px_rgba(0,0,0,0.05)] p-[24px] flex items-center justify-between gap-3"
+          >
+            <div class="flex flex-col gap-[4px]">
+              <span
+                class="font-semibold text-[12px] leading-[16px] tracking-[0.6px] uppercase text-[#94a3b8]"
+              >
+                Erros (Tutor)
+              </span>
+              <span class="font-bold text-[30px] leading-[36px] text-[#e11d48] pt-[2px]">
+                {totalErrors}
+              </span>
+              <span class="font-normal text-[12px] leading-[16px] text-[#64748b]">
+                Tentativas incorretas
+              </span>
+            </div>
+
+            <div
+              class="bg-[#fff1f2] rounded-[12px] size-[48px] flex items-center justify-center shrink-0"
+              aria-hidden="true"
+            >
+              <img
+                src={kpiErrorIcon}
+                alt=""
+                width="24"
+                height="24"
+                class="block w-[24px] h-[24px] shrink-0"
+              />
+            </div>
+          </div>
+
+          <!-- Dicas -->
+          <div
+            class="bg-white border border-[#e2e8f0] rounded-[16px] shadow-[0px_1px_1px_rgba(0,0,0,0.05)] p-[24px] flex items-center justify-between gap-3"
+          >
+            <div class="flex flex-col gap-[4px]">
+              <span
+                class="font-semibold text-[12px] leading-[16px] tracking-[0.6px] uppercase text-[#94a3b8]"
+              >
+                Dicas Pedidas (Guia)
+              </span>
+              <span class="font-bold text-[30px] leading-[36px] text-[#2563eb] pt-[2px]">
+                {totalHints}
+              </span>
+              <span class="font-normal text-[12px] leading-[16px] text-[#64748b]">
+                Pistas solicitadas no chat
+              </span>
+            </div>
+
+            <div
+              class="bg-[#eff6ff] rounded-[12px] size-[48px] flex items-center justify-center shrink-0"
+              aria-hidden="true"
+            >
+              <img
+                src={kpiHintIcon}
+                alt=""
+                width="24"
+                height="24"
+                class="block w-[24px] h-[24px] shrink-0"
+              />
+            </div>
+          </div>
+        </section>
+
+        <!-- Tabela + Histórico (12 colunas, 7 + 5 — Tela 04 Figma) -->
+        <section class="grid grid-cols-1 lg:grid-cols-12 gap-[24px] items-start w-full">
+          <!-- Desempenho por Problema (7 cols) -->
+          <div
+            class="lg:col-span-7 bg-white border border-[#e2e8f0] rounded-[16px] shadow-[0px_1px_2px_0px_rgba(0,0,0,0.05)] overflow-hidden"
+          >
+            <div class="bg-[#f8fafc]/70 border-b border-[#e2e8f0] px-[20px] py-[16px]">
+              <h2 class="font-bold text-[16px] leading-[24px] text-[#1e293b]">
+                Desempenho por Problema
+              </h2>
+            </div>
+
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse">
+                <thead>
+                  <tr class="bg-[#f8fafc]/40 border-b border-[#e2e8f0]">
+                    <th class="px-[16px] py-[12px] font-semibold text-[12px] leading-[16px] uppercase text-[#94a3b8]">
+                      Problema
+                    </th>
+                    <th class="px-[16px] py-[12px] font-semibold text-[12px] leading-[16px] uppercase text-[#94a3b8]">
+                      Status
+                    </th>
+                    <th class="px-[16px] py-[12px] font-semibold text-[12px] leading-[16px] uppercase text-[#94a3b8] text-center">
+                      Erros
+                    </th>
+                    <th class="px-[16px] py-[12px] font-semibold text-[12px] leading-[16px] uppercase text-[#94a3b8] text-center">
+                      Dicas
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {#each problemRows as row, idx (row.id)}
+                    <tr class={idx > 0 ? 'border-t border-[#f1f5f9]' : ''}>
+                      <td class="px-[16px] py-[12px]">
+                        <div class="font-medium text-[14px] leading-[20px] text-[#1e293b]">
+                          {row.title}
+                        </div>
+                        <div class="font-normal text-[12px] leading-[16px] text-[#94a3b8]">
+                          {row.topic}
+                        </div>
+                      </td>
+                      <td class="px-[16px] py-[12px] align-middle">
+                        {#if row.status === 'concluido'}
+                          <span
+                            class="inline-flex items-center bg-[#d1fae5] px-[10px] py-[2px] rounded-full font-medium text-[12px] leading-[16px] text-[#047857] whitespace-nowrap"
+                          >
+                            Concluído
+                          </span>
+                        {:else}
+                          <span
+                            class="inline-flex items-center bg-[#f1f5f9] px-[10px] py-[2px] rounded-full font-medium text-[12px] leading-[16px] text-[#475569] whitespace-nowrap"
+                          >
+                            Pendente
+                          </span>
+                        {/if}
+                      </td>
+                      <td class="px-[16px] py-[12px] align-middle text-center font-semibold text-[14px] leading-[20px] text-[#e11d48]">
+                        {row.errors}
+                      </td>
+                      <td class="px-[16px] py-[12px] align-middle text-center font-semibold text-[14px] leading-[20px] text-[#2563eb]">
+                        {row.hints}
+                      </td>
+                    </tr>
+                  {/each}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Histórico de Interações (5 cols) -->
+          <div
+            class="lg:col-span-5 bg-white border border-[#e2e8f0] rounded-[16px] shadow-[0px_1px_1px_rgba(0,0,0,0.05)] overflow-hidden"
+          >
+            <div
+              class="bg-[#f8fafc]/70 border-b border-[#e2e8f0] px-[20px] py-[16px] flex items-center justify-between gap-2"
+            >
+              <h2 class="font-bold text-[16px] leading-[24px] text-[#1e293b]">
+                Histórico de Interações
+              </h2>
+              <span class="font-normal text-[12px] leading-[16px] text-[#94a3b8]">
+                Tempo real
+              </span>
+            </div>
+
+            <div class="p-[16px] flex flex-col gap-[10px] max-h-[380px] overflow-y-auto">
+              {#if interactionEvents.length === 0}
+                <div class="py-8 px-3 text-center space-y-2">
+                  <p class="text-[13px] font-medium text-[#475569]">
+                    Nenhuma interação registrada ainda.
+                  </p>
+                  <p class="text-[12px] leading-[18px] text-[#94a3b8]">
+                    Resolva um desafio no Agente Tutor ou peça uma dica ao Agente Guia para acompanhar seu histórico aqui em tempo real.
+                  </p>
+                  <a
+                    href="#/pratica"
+                    class="inline-flex items-center mt-2 text-[12px] font-semibold text-[#2563eb] hover:text-[#1d4ed8]"
+                  >
+                    Ir para o ambiente de prática →
+                  </a>
+                </div>
+              {:else}
+                {#each interactionEvents as event (event.id)}
+                  <div
+                    class="bg-[#f8fafc] border border-[#e2e8f0]/70 rounded-[12px] p-[10px] flex items-start justify-between gap-2 w-full"
+                  >
+                    <div class="flex items-start gap-[8px] min-w-0">
+                      {#if event.type === 'acerto'}
+                        <span
+                          class="bg-[#d1fae5] px-[8px] py-[2px] rounded-[4px] font-semibold text-[11px] leading-[16px] text-[#047857] shrink-0"
+                        >
+                          Acerto
+                        </span>
+                      {:else if event.type === 'dica'}
+                        <span
+                          class="bg-[#dbeafe] px-[8px] py-[2px] rounded-[4px] font-semibold text-[11px] leading-[16px] text-[#1d4ed8] shrink-0"
+                        >
+                          Dica
+                        </span>
+                      {:else}
+                        <span
+                          class="bg-[#ffe4e6] px-[8px] py-[2px] rounded-[4px] font-semibold text-[11px] leading-[16px] text-[#be123c] shrink-0"
+                        >
+                          Erro
+                        </span>
+                      {/if}
+
+                      <span class="font-normal text-[12px] leading-[16px] text-[#334155] break-words">
+                        {event.description}
+                      </span>
+                    </div>
+
+                    <span class="font-normal text-[11px] leading-[16px] text-[#94a3b8] shrink-0">
+                      {event.time}
+                    </span>
+                  </div>
+                {/each}
+              {/if}
+            </div>
+          </div>
+        </section>
       {:else}
-        <span class="material-symbols-outlined">refresh</span>
+        <ExperimentsMetricsPanel
+          {experiments}
+          loading={experimentsLoading}
+          error={experimentsError}
+          onReload={loadExperiments}
+        />
       {/if}
-      Recarregar
-    </button>
-  </div>
-
-  {#if error}
-    <div role="alert" class="alert alert-error">
-      <span class="material-symbols-outlined">error</span>
-      <span>{error}</span>
     </div>
-  {/if}
-
-  {#if loading && experiments.length === 0}
-    <div class="flex justify-center items-center py-16">
-      <span class="loading loading-spinner loading-lg"></span>
-    </div>
-  {:else}
-    {@const agentStats = metrics.agent_w}
-    {@const geminiStats = metrics.gemini}
-
-    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-      <div class="card bg-base-200 shadow-xl border border-base-300">
-        <div class="card-body">
-          <h2 class="card-title">
-            <span class="px-3 py-1 rounded-md border border-primary">Agente W</span>
-          </h2>
-          <p class="text-sm opacity-70">{agentStats.total} experimentos, {agentStats.analyzed} com analysis disponível</p>
-          <div class="overflow-x-auto mt-2">
-            <table class="table table-zebra">
-              <tbody>
-                {#each overallRows as row}
-                  <tr>
-                    <td class="font-medium">{row.label}</td>
-                    <td class="text-right font-mono">{getMetricValue(agentStats, row.key)}</td>
-                  </tr>
-                {/each}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-
-      <div class="card bg-base-200 shadow-xl border border-base-300">
-        <div class="card-body">
-          <h2 class="card-title">
-            <span class="px-3 py-1 rounded-md border border-secondary">Gemini</span>
-          </h2>
-          <p class="text-sm opacity-70">{geminiStats.total} experimentos, {geminiStats.analyzed} com analysis disponível</p>
-          <div class="overflow-x-auto mt-2">
-            <table class="table table-zebra">
-              <tbody>
-                {#each overallRows as row}
-                  <tr>
-                    <td class="font-medium">{row.label}</td>
-                    <td class="text-right font-mono">{getMetricValue(geminiStats, row.key)}</td>
-                  </tr>
-                {/each}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <div class="card bg-base-200 shadow-xl border border-base-300">
-      <div class="card-body">
-        <div class="flex flex-col gap-2 md:flex-row md:items-end md:justify-between">
-          <div>
-            <h2 class="card-title">Taxas por dificuldade</h2>
-            <p class="text-sm opacity-70">Desempenho agregado por nível de dificuldade.</p>
-          </div>
-        </div>
-
-        <div class="overflow-x-auto mt-2">
-          <table class="table table-zebra">
-            <thead>
-              <tr>
-                <th>Dificuldade</th>
-                <th>
-                  <span class="inline-block px-2 py-1 rounded-md border border-primary">{teamLabels.agent_w}</span>
-                </th>
-                <th>
-                  <span class="inline-block px-2 py-1 rounded-md border border-secondary">{teamLabels.gemini}</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {#each difficultyRows as difficulty}
-                <tr>
-                  <td class="font-medium">{difficultyLabels[difficulty]}</td>
-                  <td>
-                    <pre class="whitespace-pre-wrap font-mono text-xs leading-5">{getBucketSummary(getBucket(agentStats, difficulty, 'difficulties'))}</pre>
-                  </td>
-                  <td>
-                    <pre class="whitespace-pre-wrap font-mono text-xs leading-5">{getBucketSummary(getBucket(geminiStats, difficulty, 'difficulties'))}</pre>
-                  </td>
-                </tr>
-              {/each}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-
-    <div class="card bg-base-200 shadow-xl border border-base-300">
-      <div class="card-body">
-        <div class="flex flex-col gap-2 md:flex-row md:items-end md:justify-between">
-          <div>
-            <h2 class="card-title">Taxas por tipo de estrutura lógica</h2>
-            <p class="text-sm opacity-70">Classificação heurística com base nas fórmulas do problema.</p>
-          </div>
-        </div>
-
-        <div class="overflow-x-auto mt-2">
-          <table class="table table-zebra">
-            <thead>
-              <tr>
-                <th>Estrutura</th>
-                <th>
-                  <span class="inline-block px-2 py-1 rounded-md border border-primary">{teamLabels.agent_w}</span>
-                </th>
-                <th>
-                  <span class="inline-block px-2 py-1 rounded-md border border-secondary">{teamLabels.gemini}</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {#each structureRows as structure}
-                <tr>
-                  <td class="font-medium">{structure}</td>
-                  <td>
-                    <pre class="whitespace-pre-wrap font-mono text-xs leading-5">{getBucketSummary(getBucket(agentStats, structure, 'structures'))}</pre>
-                  </td>
-                  <td>
-                    <pre class="whitespace-pre-wrap font-mono text-xs leading-5">{getBucketSummary(getBucket(geminiStats, structure, 'structures'))}</pre>
-                  </td>
-                </tr>
-              {/each}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-
-    <div class="card bg-base-200 shadow-xl border border-base-300">
-      <div class="card-body">
-        <div>
-          <h2 class="card-title">Frequência de erros por tipo</h2>
-          <p class="text-sm opacity-70">Distribuição dos principais erros detectados pelo analysis estruturado.</p>
-        </div>
-
-        <div class="overflow-x-auto mt-2">
-          <table class="table table-zebra">
-            <thead>
-              <tr>
-                <th>Erro</th>
-                <th>
-                  <span class="inline-block px-2 py-1 rounded-md border border-primary">{teamLabels.agent_w}</span>
-                </th>
-                <th>
-                  <span class="inline-block px-2 py-1 rounded-md border border-secondary">{teamLabels.gemini}</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {#each errorRows as errorType}
-                <tr>
-                  <td class="font-medium">{errorType}</td>
-                  <td class="font-mono text-sm">{formatErrorCell(agentStats, errorType)}</td>
-                  <td class="font-mono text-sm">{formatErrorCell(geminiStats, errorType)}</td>
-                </tr>
-              {/each}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-
-    <div class="alert alert-info">
-      <span class="material-symbols-outlined">info</span>
-      <span>Métricas calculadas a partir dos experimentos salvos com analysis disponível.</span>
-    </div>
-  {/if}
+  </main>
 </div>
+
+<style>
+  .tutor-dashboard {
+    font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  }
+</style>

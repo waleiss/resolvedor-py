@@ -3,7 +3,7 @@ import TutorHeader from './TutorHeader.svelte';
 import tutorProblemsIcon from '../assets/tutor-problems-icon.svg';
 </script>
 
-<div class="tutor-home min-h-screen w-full flex flex-col bg-[#f8fafc] text-[#0f172a]">
+<div class="tutor-home flex-1 w-full flex flex-col bg-[#f8fafc] text-[#0f172a]">
   <TutorHeader />
 
   <main class="flex-1 flex items-center justify-center px-6 sm:px-8 py-12">

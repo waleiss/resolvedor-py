@@ -2,6 +2,7 @@
 import { onMount } from 'svelte';
 import type { SavedProblem } from '../types';
 import { evaluateSolution, getProblems, submitToPipeline1, submitToPipeline2 } from './api';
+import { learningStore } from './learningStore';
 import TutorHeader from './TutorHeader.svelte';
 import GuideChatWidget, { type GuideProblemContext } from './GuideChatWidget.svelte';
 import ProblemBankModal from './ProblemBankModal.svelte';
@@ -200,10 +201,35 @@ async function handleEvaluateSolution() {
       currentChallenge.conclusion,
       lines
     );
+    const evalLog = response.log ?? [];
     feedback = {
       kind: 'evaluation',
-      log: response.log ?? []
+      log: evalLog
     };
+
+    const lowerLines = evalLog.map((entry) => entry.toLowerCase());
+    const hasInvalid = lowerLines.some(
+      (entry) =>
+        entry.includes('inválid') ||
+        entry.includes('erro') ||
+        entry.includes('não alcançada') ||
+        entry.includes('inexistente')
+    );
+    const hasValid = lowerLines.some((entry) => entry.includes('inferência válida'));
+    const reachedConclusion = lowerLines.some(
+      (entry) => entry.includes('conclusão alcançada') || entry.includes('sucesso')
+    );
+    const isSuccess = evalLog.length > 0 && !hasInvalid && (reachedConclusion || hasValid);
+
+    learningStore.recordEvaluationResult(
+      {
+        id: currentChallenge.id,
+        title: currentChallenge.title,
+        topic: `Lógica Proposicional • ${difficultyLabel}`
+      },
+      isSuccess,
+      hasValid && hasInvalid
+    );
   } catch (err) {
     submitError = err instanceof Error ? err.message : 'Erro ao avaliar solução no servidor.';
   } finally {
@@ -286,7 +312,7 @@ onMount(() => {
 });
 </script>
 
-<div class="tutor-env min-h-screen w-full flex flex-col bg-[#f8fafc] text-[#0f172a]">
+<div class="tutor-env flex-1 w-full flex flex-col bg-[#f8fafc] text-[#0f172a]">
   <TutorHeader challengeLabel={currentChallenge.numberLabel} />
 
   <main class="flex-1 flex flex-col items-center justify-center px-4 sm:px-8 py-8 pb-24">

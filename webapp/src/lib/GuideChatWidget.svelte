@@ -1,5 +1,6 @@
 <script lang="ts">
 import { tick } from 'svelte';
+import { learningStore } from './learningStore';
 import guideBulbIcon from '../assets/guide-bulb-icon.svg';
 import guideChatIcon from '../assets/guide-chat-icon.svg';
 
@@ -114,6 +115,18 @@ async function sendStudentMessage(text: string) {
   await scrollToBottom();
 
   hintCount += 1;
+  if (problem) {
+    const diff = (problem.difficulty ?? 'medium').toLowerCase();
+    const diffLabel = diff === 'easy' ? 'Fácil' : diff === 'hard' ? 'Difícil' : 'Médio';
+    learningStore.recordHintRequested(
+      {
+        id: problem.id,
+        title: problem.title,
+        topic: `Lógica Proposicional • ${diffLabel}`
+      },
+      hintCount
+    );
+  }
   const reply = buildContextualHint(trimmed, problem, hintCount);
 
   messages = [
