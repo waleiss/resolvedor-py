@@ -6,7 +6,7 @@
     >
       <span class="text-primary flex items-center gap-2 min-w-0">
         <span class="material-symbols-outlined shrink-0">cognition</span>
-        <span class="truncate">Ambiente de Lógica</span>
+        <span class="truncate">TutorIA</span>
       </span>
     </a>
   </div>
