@@ -1,5 +1,6 @@
 import json
 import os
+import re
 from typing import Any, Dict, List, Optional, Type, TypeVar
 import httpx
 from dotenv import load_dotenv
@@ -120,7 +121,8 @@ class LLMClient:
                 temperature=temperature,
                 json_mode=True,
             )
-            return schema.model_validate_json(raw)
+            cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw.strip(), flags=re.IGNORECASE)
+            return schema.model_validate_json(cleaned)
 
         client = self._get_gemini_client(api_key)
         config: Dict[str, Any] = {
