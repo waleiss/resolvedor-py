@@ -200,7 +200,7 @@ A suíte executa **27 testes** cobrindo motor sintático, motor semântico (tabe
 
 ---
 
-## 7. Casos de Teste para Demonstração ao Professor (1 por Módulo)
+## 7. Casos de Teste para Demonstração (1 por Módulo)
 
 Todos os testes abaixo podem ser executados **diretamente na tela de Prática** em `http://localhost:5173`, usando o mesmo campo **"Sua Solução Final:"**.
 
