@@ -2,6 +2,7 @@
 import { onMount } from 'svelte';
 import type { SavedProblem } from '../types';
 import { evaluateSolution, getProblems, submitToPipeline1, submitToPipeline2 } from './api';
+import { getAuthToken } from './authStore';
 import { learningStore } from './learningStore';
 import TutorHeader from './TutorHeader.svelte';
 import GuideChatWidget, { type GuideProblemContext } from './GuideChatWidget.svelte';
@@ -207,12 +208,20 @@ async function handleEvaluateSolution() {
     const response = await evaluateSolution(
       currentChallenge.premises,
       currentChallenge.conclusion,
-      lines
+      lines,
+      {
+        token: getAuthToken(),
+        problemId: currentChallenge.id,
+        problemTitle: currentChallenge.title
+      }
     );
     const evalLog = response.log ?? [];
     feedback = {
       kind: 'evaluation',
-      log: evalLog
+      log: evalLog,
+      detectedMode: response.detected_mode,
+      semanticMethod: response.semantic_method ?? null,
+      mediatorRouting: response.mediator_routing
     };
 
     const lowerLines = evalLog.map((entry) => entry.toLowerCase());
@@ -220,21 +229,28 @@ async function handleEvaluateSolution() {
       (entry) =>
         entry.includes('inválid') ||
         entry.includes('erro') ||
+        entry.includes('incorreto') ||
+        entry.includes('incompleta') ||
         entry.includes('não alcançada') ||
         entry.includes('inexistente')
     );
-    const hasValid = lowerLines.some((entry) => entry.includes('inferência válida'));
+    const hasValid = lowerLines.some(
+      (entry) => entry.includes('inferência válida') || entry.includes('válida') || entry.includes('válido')
+    );
     const reachedConclusion = lowerLines.some(
       (entry) => entry.includes('conclusão alcançada') || entry.includes('sucesso')
     );
-    const isSuccess = evalLog.length > 0 && !hasInvalid && (reachedConclusion || hasValid);
+    const isSuccess =
+      typeof response.is_fully_correct === 'boolean'
+        ? response.is_fully_correct
+        : evalLog.length > 0 && !hasInvalid && (reachedConclusion || hasValid);
 
     if (!isSuccess) {
       lastAttemptSolution = solutionText.trim();
       lastEvaluationErrors =
         evalLog.length > 0
           ? evalLog
-          : ['Nenhum passo válido reconhecido no formato (N) | expressão | Regra | linhas.'];
+          : ['Nenhum passo válido reconhecido. Revise o formato sintático ou semântico.'];
     } else {
       lastAttemptSolution = '';
       lastEvaluationErrors = [];
@@ -445,7 +461,7 @@ onMount(() => {
               class="mt-1 bg-[#f8fafc] border border-[#e2e8f0]/80 rounded-[12px] px-[16px] pt-[20px] pb-[16px] flex flex-col gap-[12px] w-full"
             >
               <p class="font-normal text-[15px] leading-[24px] text-[#334155]">
-                Demonstre a conclusão a partir das premissas abaixo utilizando as regras de inferência:
+                Verifique a validade do argumento abaixo por <strong>Dedução Natural (⊢)</strong> ou por <strong>Consequência Lógica (⊨)</strong>:
               </p>
 
               <div
@@ -496,13 +512,14 @@ onMount(() => {
               id="solution-input"
               bind:this={solutionTextarea}
               bind:value={solutionText}
-              rows={3}
-              placeholder={`Digite aqui sua resposta final para o Agente Tutor avaliar...\nEx.: (${currentChallenge.premises.length + 1}) | ${currentChallenge.conclusion} | Modus Ponens | 1, 2`}
-              class="w-full min-h-[88px] bg-white border border-[#cbd5e1] rounded-[12px] px-[16px] py-[12px] text-[14px] leading-[20px] font-mono text-[#0f172a] placeholder:text-[#94a3b8] placeholder:font-sans focus:outline-none focus:border-[#2563eb] focus:ring-2 focus:ring-[#2563eb]/20 resize-y"
+              rows={4}
+              placeholder={`Digite sua solução sintática (⊢) ou semântica (⊨) — o Mediador detecta o módulo automaticamente:\n• Sintático: (${currentChallenge.premises.length + 1}) | ${currentChallenge.conclusion} | Modus Ponens | 1, 2\n• Semântico (Tabela): p | q | p → q | p | q  (linhas V/F + Veredito: Válido)\n• Semântico (Refutação): (1) | v(p → q) = V | Premissa 1 |`}
+              class="w-full min-h-[104px] bg-white border border-[#cbd5e1] rounded-[12px] px-[16px] py-[12px] text-[14px] leading-[20px] font-mono text-[#0f172a] placeholder:text-[#94a3b8] placeholder:font-sans focus:outline-none focus:border-[#2563eb] focus:ring-2 focus:ring-[#2563eb]/20 resize-y"
             ></textarea>
 
             <p class="text-[11px] leading-[16px] text-[#64748b]">
-              Formato por passo: <code class="font-mono text-[#334155]">(N) | expressão | Regra | linhas</code> · Atalhos: <code class="font-mono text-[#334155]">Ctrl+Alt+1..5</code>
+              <strong>Sintático:</strong> <code class="font-mono text-[#334155]">(N) | expr | Regra | linhas</code> ·
+              <strong>Semântico:</strong> tabela-verdade (<code class="font-mono text-[#334155]">V | F</code> + <code class="font-mono text-[#334155]">Veredito: Válido/Inválido</code>) ou refutação (<code class="font-mono text-[#334155]">(N) | v(expr) = V/F | Justificativa | refs</code>) · Atalhos: <code class="font-mono text-[#334155]">Ctrl+Alt+1..5</code>
             </p>
 
             {#if submitError}

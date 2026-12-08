@@ -4,6 +4,7 @@ from .clients import ServiceClients
 from .context_manager import ContextManager
 from .decision_engine import DecisionEngine
 from .interpreter import ActionInterpreter
+from .submission_parser import parse_and_classify_submission
 
 
 class MediatorCoordinator:
@@ -230,6 +231,61 @@ class MediatorCoordinator:
             "session_state": student_update.get("session"),
         }
 
+    async def evaluate_auto(
+        self,
+        premises: List[str],
+        conclusion: str,
+        inferences: List[str],
+        authorization: Optional[str] = None,
+        problem_id: Optional[str] = None,
+        problem_title: str = "",
+        client_tag: str = "anon",
+    ) -> Dict[str, Any]:
+        """
+        Interpreta automaticamente o conteúdo submetido em 'Sua Solução Final:'
+        e redireciona para o Avaliador Sintático (Σ ⊢ α) ou Avaliador Semântico (Σ ⊨ α).
+        """
+        classified = parse_and_classify_submission(premises, conclusion, inferences)
+
+        if classified.mode == "semantic" and classified.semantic_payload is not None:
+            result = await self.evaluate_semantic(
+                payload=classified.semantic_payload,
+                authorization=authorization,
+                problem_id=problem_id,
+                problem_title=problem_title,
+                client_tag=client_tag,
+            )
+            return {
+                **result,
+                "detected_mode": "semantic",
+                "semantic_method": classified.semantic_method,
+                "mediator_routing": {
+                    "mode": "semantic",
+                    "method": classified.semantic_method,
+                    "reason": classified.detection_reason,
+                },
+            }
+
+        result = await self.evaluate_syntactic(
+            premises=premises,
+            conclusion=conclusion,
+            inferences=classified.syntactic_inferences,
+            authorization=authorization,
+            problem_id=problem_id,
+            problem_title=problem_title,
+            client_tag=client_tag,
+        )
+        return {
+            **result,
+            "detected_mode": "syntactic",
+            "semantic_method": None,
+            "mediator_routing": {
+                "mode": "syntactic",
+                "method": "natural_deduction",
+                "reason": classified.detection_reason,
+            },
+        }
+
     async def handle_assistant_help(
         self,
         problem_title: str,
@@ -240,7 +296,7 @@ class MediatorCoordinator:
         last_attempt_solution: str = "",
         last_evaluation_errors: Optional[List[str]] = None,
         hint_number: int = 1,
-        mode: ReasoningMode = "syntactic",
+        mode: Optional[ReasoningMode] = None,
         explicit_stage: Optional[PolyaStage] = None,
         authorization: Optional[str] = None,
         problem_id: Optional[str] = None,
@@ -248,7 +304,7 @@ class MediatorCoordinator:
     ) -> Dict[str, Any]:
         """
         On-demand help flow:
-        1. Contextualize via Student Model (pulls reasoning errors & diagnosis!)
+        1. Contextualize via Student Model (pulls active mode, reasoning errors & diagnosis!)
         2. Interpret student message + context
         3. Decide which Polya Assistant Agent to invoke
         4. Coordinate Solver (private reference) + Assistant + Student Model
@@ -270,10 +326,17 @@ class MediatorCoordinator:
             fallback_errors=last_evaluation_errors,
         )
 
+        session_mode = (context.get("session") or {}).get("mode")
+        resolved_mode: ReasoningMode = (
+            mode
+            if mode in ("syntactic", "semantic")
+            else (session_mode if session_mode in ("syntactic", "semantic") else "syntactic")
+        )
+
         # Step 2: Interpretation
         interpreted = self.interpreter.interpret_chat_message(
             user_message=user_message,
-            mode=mode,
+            mode=resolved_mode,
             has_errors=bool(context["last_evaluation_errors"] or context["last_diagnosis"]),
             attempts_count=context["attempts_count"],
             solved=context["solved"],
@@ -288,7 +351,7 @@ class MediatorCoordinator:
         # Step 4a: Fetch private reference solution from Solver (NEVER returned to client!)
         reference_solution: Dict[str, Any] = {}
         try:
-            if mode == "semantic":
+            if resolved_mode == "semantic":
                 s_resp = await self.clients.request(
                     "solver",
                     "POST",
@@ -314,7 +377,7 @@ class MediatorCoordinator:
             f"/assist/{chosen_stage}",
             json_body={
                 "stage": chosen_stage,
-                "mode": mode,
+                "mode": resolved_mode,
                 "problem_title": problem_title,
                 "premises": premises,
                 "conclusion": conclusion,
@@ -356,6 +419,7 @@ class MediatorCoordinator:
             "mode": assistant_data["mode"],
             "provider": assistant_data["provider"],
             "model": assistant_data["model"],
+            "reasoning_mode": resolved_mode,
             "assistant_stage": assistant_data["stage"],
             "used_reasoning_errors": assistant_data.get("used_reasoning_errors", False),
             "mediator_decision": {

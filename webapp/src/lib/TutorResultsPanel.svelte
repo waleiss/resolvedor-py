@@ -1,7 +1,12 @@
 <script lang="ts">
+import type { MediatorRoutingInfo } from './api';
+
 interface EvaluationFeedback {
   kind: 'evaluation';
   log: string[];
+  detectedMode?: 'syntactic' | 'semantic';
+  semanticMethod?: 'truth_table' | 'refutation' | null;
+  mediatorRouting?: MediatorRoutingInfo;
 }
 
 interface PipelineFeedback {
@@ -21,12 +26,34 @@ let { feedback, onClear }: Props = $props();
 
 function isLineError(line: string): boolean {
   const lower = line.toLowerCase();
-  return lower.includes('inválid') || lower.includes('erro') || lower.includes('não alcançada');
+  return (
+    lower.includes('inválid') ||
+    lower.includes('erro') ||
+    lower.includes('incorreto') ||
+    lower.includes('incompleta') ||
+    lower.includes('não alcançada') ||
+    lower.includes('contém erros')
+  );
 }
 
 function isLineSuccess(line: string): boolean {
   const lower = line.toLowerCase();
-  return lower.includes('válida') || lower.includes('conclusão alcançada') || lower.includes('sucesso');
+  return (
+    lower.includes('válida') ||
+    lower.includes('válido') ||
+    lower.includes('correto') ||
+    lower.includes('conclusão alcançada') ||
+    lower.includes('sucesso')
+  );
+}
+
+function formatDetectedModeBadge(fb: EvaluationFeedback): string | null {
+  if (!fb.detectedMode) return null;
+  if (fb.detectedMode === 'semantic') {
+    const methodLabel = fb.semanticMethod === 'refutation' ? 'Refutação' : 'Tabela-Verdade';
+    return `Mediador → Semântico • ${methodLabel} (Σ ⊨ α)`;
+  }
+  return 'Mediador → Sintático • Dedução Natural (Σ ⊢ α)';
 }
 </script>
 
@@ -36,7 +63,7 @@ function isLineSuccess(line: string): boolean {
     class="bg-white border border-[#e2e8f0] rounded-[16px] shadow-[0px_1px_2px_0px_rgba(0,0,0,0.05)] overflow-hidden w-full"
   >
     <div class="bg-[#f8fafc] border-b border-[#e2e8f0] px-5 py-3 flex items-center justify-between gap-3">
-      <div class="flex items-center gap-2">
+      <div class="flex flex-wrap items-center gap-2">
         <span class="size-2 rounded-full bg-[#2563eb]" aria-hidden="true"></span>
         <h2 class="font-semibold text-[14px] leading-[20px] text-[#0f172a]">
           {#if feedback.kind === 'evaluation'}
@@ -45,6 +72,15 @@ function isLineSuccess(line: string): boolean {
             Resultado {feedback.pipeline === 1 ? 'Pipeline 1 (W → LLM)' : 'Pipeline 2 (LLM → W)'}
           {/if}
         </h2>
+        {#if feedback.kind === 'evaluation' && formatDetectedModeBadge(feedback)}
+          <span
+            class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold border {feedback.detectedMode === 'semantic'
+              ? 'bg-[#ecfdf5] text-[#047857] border-[#a7f3d0]'
+              : 'bg-[#eff6ff] text-[#1d4ed8] border-[#bfdbfe]'}"
+          >
+            {formatDetectedModeBadge(feedback)}
+          </span>
+        {/if}
       </div>
 
       <button

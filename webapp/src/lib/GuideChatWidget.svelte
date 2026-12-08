@@ -20,7 +20,15 @@ interface ChatMessage {
   id: number;
   sender: 'agent' | 'student';
   text: string;
+  stageLabel?: string;
 }
+
+const POLYA_STAGE_LABELS: Record<string, string> = {
+  comprehension: 'Compreensão',
+  planning: 'Planejamento',
+  development: 'Desenvolvimento',
+  verification: 'Verificação'
+};
 
 interface Props {
   open?: boolean;
@@ -110,6 +118,7 @@ async function sendStudentMessage(text: string) {
   }
 
   let reply = '';
+  let stageLabel: string | undefined = undefined;
   try {
     if (!problem) {
       reply =
@@ -117,6 +126,7 @@ async function sendStudentMessage(text: string) {
     } else {
       const response = await askGuideAgent(
         {
+          problemId: problem.id,
           problemTitle: problem.title,
           premises: problem.premises,
           conclusion: problem.conclusion,
@@ -129,6 +139,10 @@ async function sendStudentMessage(text: string) {
         getAuthToken()
       );
       reply = response.reply;
+      if (response.assistant_stage && POLYA_STAGE_LABELS[response.assistant_stage]) {
+        const modeTag = response.reasoning_mode === 'semantic' ? 'Semântico ⊨' : 'Sintático ⊢';
+        stageLabel = `${POLYA_STAGE_LABELS[response.assistant_stage]} • ${modeTag}`;
+      }
     }
   } catch {
     reply =
@@ -142,7 +156,8 @@ async function sendStudentMessage(text: string) {
     {
       id: nextMessageId++,
       sender: 'agent',
-      text: reply
+      text: reply,
+      stageLabel
     }
   ];
   await scrollToBottom();
@@ -241,6 +256,11 @@ $effect(() => {
               <div
                 class="bg-white border border-[#e2e8f0] shadow-[0_1px_1px_rgba(0,0,0,0.05)] rounded-tl-[2px] rounded-tr-[16px] rounded-br-[16px] rounded-bl-[16px] px-[14px] py-[8px] max-w-[310px] text-[12px] leading-[17px] text-[#334155] whitespace-pre-line break-words"
               >
+                {#if msg.stageLabel}
+                  <div class="mb-1 text-[10px] font-semibold uppercase tracking-[0.4px] text-[#047857]">
+                    Assistente: {msg.stageLabel}
+                  </div>
+                {/if}
                 {msg.text}
               </div>
             </div>

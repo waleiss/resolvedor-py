@@ -273,3 +273,127 @@ def test_unified_mediator_action_endpoint(monkeypatch):
     data = res.json()
     assert data["intent"] == "solve_semantic"
     assert data["result"]["is_valid"] is True
+
+
+def test_evaluatejson_auto_routes_syntactic_truth_table_refutation_and_syncs_chat(monkeypatch):
+    """
+    Tests the single-input UX ('Sua Solução Final:'):
+    Mediator automatically detects whether the student wrote a syntactic proof
+    or a semantic consequence proof (truth table, refutation, or counterexample)
+    and auto-syncs the GuideChat mode from the Student Model session.
+    """
+    client = _build_full_mesh(monkeypatch)
+
+    # 1) Syntactic proof via /evaluatejson
+    r_syn = client.post(
+        "/evaluatejson",
+        headers={"X-Session-Id": "auto-syn"},
+        json={
+            "premises": ["p → q", "p"],
+            "conclusion": "q",
+            "inferences": ["(3) | q | Modus Ponens | 1, 2"],
+        },
+    )
+    assert r_syn.status_code == 200
+    assert r_syn.json()["detected_mode"] == "syntactic"
+    assert r_syn.json()["is_fully_correct"] is True
+
+    # 2) Semantic truth table (valid) via /evaluatejson
+    r_tt = client.post(
+        "/evaluatejson",
+        headers={"X-Session-Id": "auto-tt"},
+        json={
+            "premises": ["p → q", "p"],
+            "conclusion": "q",
+            "inferences": [
+                "p | q | p → q | p | q",
+                "V | V | V | V | V",
+                "V | F | F | V | F",
+                "F | V | V | F | V",
+                "F | F | V | F | F",
+                "Veredito: Válido",
+            ],
+        },
+    )
+    assert r_tt.status_code == 200
+    assert r_tt.json()["detected_mode"] == "semantic"
+    assert r_tt.json()["semantic_method"] == "truth_table"
+    assert r_tt.json()["is_fully_correct"] is True
+
+    # 3) Semantic truth table with implication error -> then /guide/chat WITHOUT explicit mode
+    r_tt_err = client.post(
+        "/evaluatejson",
+        headers={"X-Session-Id": "auto-tt-err"},
+        json={
+            "premises": ["p → q", "p"],
+            "conclusion": "q",
+            "inferences": [
+                "p | q | p → q | p | q",
+                "V | V | V | V | V",
+                "V | F | F | V | F",
+                "F | V | V | F | V",
+                "F | F | F | F | F",
+                "Veredito: Válido",
+            ],
+        },
+    )
+    assert r_tt_err.status_code == 200
+    assert r_tt_err.json()["detected_mode"] == "semantic"
+    assert r_tt_err.json()["is_fully_correct"] is False
+
+    chat_res = client.post(
+        "/guide/chat",
+        headers={"X-Session-Id": "auto-tt-err"},
+        json={
+            "problemTitle": "Dedução Direta",
+            "premises": ["p → q", "p"],
+            "conclusion": "q",
+            "userMessage": "Onde eu errei?",
+            "history": [],
+            "hintNumber": 1,
+        },
+    )
+    assert chat_res.status_code == 200
+    chat_data = chat_res.json()
+    assert chat_data["reasoning_mode"] == "semantic"
+    assert chat_data["used_reasoning_errors"] is True
+    assert "Implicação" in chat_data["reply"]
+
+    # 4) Semantic refutation via /evaluatejson
+    r_ref = client.post(
+        "/evaluatejson",
+        headers={"X-Session-Id": "auto-ref"},
+        json={
+            "premises": ["p → q", "p"],
+            "conclusion": "q",
+            "inferences": [
+                "(1) | v(p → q) = V | Premissa 1 |",
+                "(2) | v(p) = V | Premissa 2 |",
+                "(3) | v(q) = F | Hipótese de refutação |",
+                "(4) | v(q) = V | Semântica da implicação | 1, 2",
+                "(5) | CONTRADICAO | q = V e q = F | 3, 4",
+                "Veredito: Válido",
+            ],
+        },
+    )
+    assert r_ref.status_code == 200
+    assert r_ref.json()["detected_mode"] == "semantic"
+    assert r_ref.json()["semantic_method"] == "refutation"
+    assert r_ref.json()["is_fully_correct"] is True
+
+    # 5) Counterexample-only submission via /evaluatejson
+    r_ce = client.post(
+        "/evaluatejson",
+        headers={"X-Session-Id": "auto-ce"},
+        json={
+            "premises": ["p → q", "q"],
+            "conclusion": "p",
+            "inferences": [
+                "Veredito: Inválido",
+                "Contraexemplo: p=F, q=V",
+            ],
+        },
+    )
+    assert r_ce.status_code == 200
+    assert r_ce.json()["detected_mode"] == "semantic"
+    assert r_ce.json()["is_fully_correct"] is True

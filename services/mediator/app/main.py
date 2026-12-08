@@ -110,7 +110,7 @@ def create_app(clients: Optional[ServiceClients] = None) -> FastAPI:
                 status_code=400,
             )
         try:
-            result = await coordinator.evaluate_syntactic(
+            result = await coordinator.evaluate_auto(
                 premises=premises,
                 conclusion=conclusion,
                 inferences=inferences,
@@ -174,7 +174,12 @@ def create_app(clients: Optional[ServiceClients] = None) -> FastAPI:
         last_attempt_solution = str(data.get("lastAttemptSolution") or data.get("last_attempt_solution") or "")
         last_evaluation_errors = data.get("lastEvaluationErrors") or data.get("last_evaluation_errors") or []
         hint_number = int(data.get("hintNumber") or data.get("hint_number") or 1)
-        mode = "semantic" if str(data.get("mode", "syntactic")).lower() == "semantic" else "syntactic"
+        raw_mode = str(data.get("mode") or "").strip().lower()
+        mode = (
+            raw_mode
+            if raw_mode in ("syntactic", "semantic")
+            else None
+        )
         explicit_stage = data.get("stage")
         if explicit_stage not in ("comprehension", "planning", "development", "verification"):
             explicit_stage = None
