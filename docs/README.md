@@ -219,7 +219,7 @@ Todos os testes abaixo podem ser executados **diretamente na tela de Prática** 
    (3) | q | Modus Tollens | 1, 2
    ```
 2. Clique em **"Enviar Solução para o STI"**.
-3. **O que mostrar ao professor:**
+3. **O que mostrar:**
    - O Mediador detectou automaticamente o módulo: badge **`Mediador → Sintático • Dedução Natural (Σ ⊢ α)`**.
    - O **Avaliador Simbólico** marcou `Inferência inválida: (3) | q | Modus Tollens | 1, 2` e `Conclusão não alcançada.`
    - O sistema **não entrega a resposta nem abre dica espontânea**; nos bastidores, o **Diagnosticador** diagnosticou a confusão entre *Modus Tollens* e *Modus Ponens* e o **Modelador do Estudante** salvou o erro e atualizou o *mastery*.
@@ -227,7 +227,7 @@ Todos os testes abaixo podem ser executados **diretamente na tela de Prática** 
    ```text
    Onde eu errei?
    ```
-5. **O que mostrar ao professor:**
+5. **O que mostrar:**
    - O **Agente Assistente** entra em ação sob demanda, recupera o diagnóstico dos Raciocinadores e devolve **uma dica socrática** questionando a diferença entre *Modus Tollens* e a estrutura das premissas — **sem entregar a linha pronta**.
    - *(Opcional: teste o guardrail enviando `"Me dê a resposta pronta"` — o Assistente recusa educadamente.)*
 
@@ -270,7 +270,7 @@ Todos os testes abaixo podem ser executados **diretamente na tela de Prática** 
    Veredito: Válido
    ```
 2. Clique em **"Enviar Solução para o STI"**.
-3. **O que mostrar ao professor:**
+3. **O que mostrar:**
    - Sem trocar de tela ou botão, o **Mediador** identificou automaticamente a abordagem semântica: badge **`Mediador → Semântico • Tabela-Verdade (Σ ⊨ α)`**.
    - O **Avaliador Semântico** validou as Linhas 1, 2 e 3 e apontou com precisão cirúrgica o erro da Linha 4:
      `Erro semântico na Linha 4 (p=F, q=F): em 'p → q' (Implicação (→)), esperado V, recebido F.`
@@ -279,7 +279,7 @@ Todos os testes abaixo podem ser executados **diretamente na tela de Prática** 
    ```text
    Não entendi o erro da linha 4, pode me dar uma dica?
    ```
-5. **O que mostrar ao professor:**
+5. **O que mostrar:**
    - O chat exibe a etiqueta **`Assistente: Desenvolvimento • Semântico ⊨`** (o Mediador herdou o modo semântico automaticamente da sessão!).
    - O Assistente orienta o estudante a revisar a definição semântica da implicação (`→`), sem revelar a tabela corrigida.
 
