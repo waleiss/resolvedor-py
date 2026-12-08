@@ -121,15 +121,42 @@ export async function saveQualitativeEvaluation(filename: string, evaluator: str
   return response.json();
 }
 
+export interface MediatorRoutingInfo {
+  mode: 'syntactic' | 'semantic';
+  method?: string | null;
+  reason: string;
+}
+
+export interface EvaluateSolutionResponse {
+  log: string[];
+  is_fully_correct?: boolean;
+  conclusion_reached?: boolean;
+  detected_mode?: 'syntactic' | 'semantic';
+  semantic_method?: 'truth_table' | 'refutation' | null;
+  mediator_routing?: MediatorRoutingInfo;
+}
+
 export async function evaluateSolution(
   premises: string[],
   conclusion: string,
-  inferences: string[]
-): Promise<{ log: string[] }> {
+  inferences: string[],
+  options?: { token?: string | null; problemId?: string; problemTitle?: string }
+): Promise<EvaluateSolutionResponse> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (options?.token) {
+    headers.Authorization = `Bearer ${options.token}`;
+  }
+
   const response = await fetch(`${API_BASE_URL}/evaluatejson`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ premises, conclusion, inferences }),
+    headers,
+    body: JSON.stringify({
+      premises,
+      conclusion,
+      inferences,
+      problemId: options?.problemId,
+      problemTitle: options?.problemTitle,
+    }),
   });
 
   if (!response.ok) {
@@ -374,6 +401,7 @@ export async function deleteInteractions(
 }
 
 export interface GuideChatPayload {
+  problemId?: string;
   problemTitle: string;
   premises: string[];
   conclusion: string;
@@ -389,6 +417,9 @@ export interface GuideChatResponse {
   mode: 'llm' | 'fallback';
   provider: string;
   model: string;
+  reasoning_mode?: 'syntactic' | 'semantic';
+  assistant_stage?: 'comprehension' | 'planning' | 'development' | 'verification';
+  used_reasoning_errors?: boolean;
 }
 
 export async function askGuideAgent(
