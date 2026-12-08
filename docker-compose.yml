@@ -13,26 +13,154 @@ services:
       retries: 5
       start_period: 10s
 
-  server:
+  solver:
     build:
-      context: ./server
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: services/solver/Dockerfile
     restart: unless-stopped
     ports:
-      - "3001:3001"
+      - "3002:3002"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:3002/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
+  evaluator:
+    build:
+      context: .
+      dockerfile: services/evaluator/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "3003:3003"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:3003/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
+  diagnostician:
+    build:
+      context: .
+      dockerfile: services/diagnostician/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "3004:3004"
     environment:
-      PORT: 3001
-      FLASK_DEBUG: "false"
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      LLM_PROVIDER: ${GUIDE_LLM_PROVIDER:-gemini}
+      LLM_MODEL: ${GUIDE_LLM_MODEL:-gemini-2.5-flash}
+      LLM_API_KEY: ${GUIDE_API_KEY:-}
+      LLM_BASE_URL: ${GUIDE_BASE_URL:-}
+      DIAGNOSTICIAN_LLM_PROVIDER: ${DIAGNOSTICIAN_LLM_PROVIDER:-}
+      DIAGNOSTICIAN_LLM_MODEL: ${DIAGNOSTICIAN_LLM_MODEL:-}
+      DIAGNOSTICIAN_API_KEY: ${DIAGNOSTICIAN_API_KEY:-}
+      DIAGNOSTICIAN_BASE_URL: ${DIAGNOSTICIAN_BASE_URL:-}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:3004/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
+  explainer:
+    build:
+      context: .
+      dockerfile: services/explainer/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "3005:3005"
+    environment:
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      LLM_PROVIDER: ${GUIDE_LLM_PROVIDER:-gemini}
+      LLM_MODEL: ${GUIDE_LLM_MODEL:-gemini-2.5-flash}
+      LLM_API_KEY: ${GUIDE_API_KEY:-}
+      LLM_BASE_URL: ${GUIDE_BASE_URL:-}
+      EXPLAINER_LLM_PROVIDER: ${EXPLAINER_LLM_PROVIDER:-}
+      EXPLAINER_LLM_MODEL: ${EXPLAINER_LLM_MODEL:-}
+      EXPLAINER_API_KEY: ${EXPLAINER_API_KEY:-}
+      EXPLAINER_BASE_URL: ${EXPLAINER_BASE_URL:-}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:3005/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
+  student-model:
+    build:
+      context: .
+      dockerfile: services/student-model/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "3006:3006"
+    environment:
       MONGODB_URI: ${MONGODB_URI:-mongodb://mongo:27017/tcc}
       MONGODB_DB_NAME: ${MONGODB_DB_NAME:-tcc}
+      AUTH_SECRET_KEY: ${AUTH_SECRET_KEY:-tutoria-dev-secret-change-in-production}
+    depends_on:
+      mongo:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:3006/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  assistant:
+    build:
+      context: .
+      dockerfile: services/assistant/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "3007:3007"
+    environment:
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GUIDE_LLM_PROVIDER: ${GUIDE_LLM_PROVIDER:-gemini}
       GUIDE_LLM_MODEL: ${GUIDE_LLM_MODEL:-gemini-2.5-flash}
       GUIDE_API_KEY: ${GUIDE_API_KEY:-}
       GUIDE_BASE_URL: ${GUIDE_BASE_URL:-}
-      AUTH_SECRET_KEY: ${AUTH_SECRET_KEY:-tutoria-dev-secret-change-in-production}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:3007/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
+  mediator:
+    build:
+      context: .
+      dockerfile: services/mediator/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "3001:3001"
+    environment:
+      SOLVER_URL: http://solver:3002
+      EVALUATOR_URL: http://evaluator:3003
+      DIAGNOSTICIAN_URL: http://diagnostician:3004
+      EXPLAINER_URL: http://explainer:3005
+      STUDENT_MODEL_URL: http://student-model:3006
+      ASSISTANT_URL: http://assistant:3007
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GUIDE_LLM_PROVIDER: ${GUIDE_LLM_PROVIDER:-gemini}
+      GUIDE_LLM_MODEL: ${GUIDE_LLM_MODEL:-gemini-2.5-flash}
+      GUIDE_API_KEY: ${GUIDE_API_KEY:-}
+      GUIDE_BASE_URL: ${GUIDE_BASE_URL:-}
     depends_on:
-      mongo:
+      solver:
+        condition: service_healthy
+      evaluator:
+        condition: service_healthy
+      diagnostician:
+        condition: service_healthy
+      explainer:
+        condition: service_healthy
+      student-model:
+        condition: service_healthy
+      assistant:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:3001/health', timeout=3)"]
@@ -51,7 +179,7 @@ services:
     ports:
       - "5173:80"
     depends_on:
-      server:
+      mediator:
         condition: service_healthy
 
 volumes:
