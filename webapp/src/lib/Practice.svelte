@@ -1,7 +1,7 @@
 <script lang="ts">
 import { onMount } from 'svelte';
 import type { SavedProblem } from '../types';
-import { evaluateSolution, getProblems, submitToPipeline1, submitToPipeline2 } from './api';
+import { evaluateSolution, getProblems } from './api';
 import { getAuthToken } from './authStore';
 import { learningStore } from './learningStore';
 import TutorHeader from './TutorHeader.svelte';
@@ -76,7 +76,7 @@ let currentChallenge = $state<ActiveChallenge>({
 
 let solutionText = $state('');
 let solutionTextarea = $state<HTMLTextAreaElement | null>(null);
-let submitting = $state<'sti' | 'p1' | 'p2' | null>(null);
+let submitting = $state<'sti' | null>(null);
 let submitError = $state<string | null>(null);
 let feedback = $state<TutorFeedback | null>(null);
 let lastAttemptSolution = $state('');
@@ -199,7 +199,7 @@ async function handleEvaluateSolution() {
 
   if (lines.length === 0) {
     submitError =
-      'Digite pelo menos um passo em "Sua Solução Final" antes de enviar ao STI, ou use Pipeline 1 / Pipeline 2 para resolver automaticamente.';
+      'Digite pelo menos um passo em "Sua Solução Final" antes de enviar ao STI.';
     return;
   }
 
@@ -267,32 +267,6 @@ async function handleEvaluateSolution() {
     );
   } catch (err) {
     submitError = err instanceof Error ? err.message : 'Erro ao avaliar solução no servidor.';
-  } finally {
-    submitting = null;
-  }
-}
-
-async function handleRunPipeline(pipeline: 1 | 2) {
-  submitError = null;
-  submitting = pipeline === 1 ? 'p1' : 'p2';
-  try {
-    const argument = {
-      sentences: currentChallenge.premises,
-      conclusion: currentChallenge.conclusion,
-      problem_id: currentChallenge.source === 'bank' ? currentChallenge.id : undefined,
-      difficulty: currentChallenge.difficulty
-    };
-    const data =
-      pipeline === 1
-        ? await submitToPipeline1(argument)
-        : await submitToPipeline2(argument);
-    feedback = {
-      kind: 'pipeline',
-      pipeline,
-      data
-    };
-  } catch (err) {
-    submitError = err instanceof Error ? err.message : `Erro ao executar Pipeline ${pipeline}.`;
   } finally {
     submitting = null;
   }
@@ -542,26 +516,6 @@ onMount(() => {
               </button>
 
               <div class="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onclick={() => handleRunPipeline(1)}
-                  disabled={submitting !== null}
-                  title="Executar Pipeline 1: Resolvedor Simbólico (W) → Avaliador LLM"
-                  class="bg-[#f1f5f9] hover:bg-[#e2e8f0] disabled:opacity-50 border border-[#cbd5e1] px-3 py-2.5 rounded-[12px] font-semibold text-[12px] leading-[16px] text-[#334155] transition-colors cursor-pointer"
-                >
-                  {submitting === 'p1' ? 'Executando...' : 'W → LLM'}
-                </button>
-
-                <button
-                  type="button"
-                  onclick={() => handleRunPipeline(2)}
-                  disabled={submitting !== null}
-                  title="Executar Pipeline 2: Resolvedor LLM → Avaliador Simbólico (W)"
-                  class="bg-[#f1f5f9] hover:bg-[#e2e8f0] disabled:opacity-50 border border-[#cbd5e1] px-3 py-2.5 rounded-[12px] font-semibold text-[12px] leading-[16px] text-[#334155] transition-colors cursor-pointer"
-                >
-                  {submitting === 'p2' ? 'Executando...' : 'LLM → W'}
-                </button>
-
                 <button
                   type="button"
                   onclick={handleEvaluateSolution}

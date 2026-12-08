@@ -77,7 +77,14 @@ def test_student_model_cognitive_and_auth():
     assert model["syntactic_mastery"]["Modus Ponens"]["mastery"] < 0.5
     assert model["recurring_misconceptions"]["aplicação inválida de regra"] == 1
 
-    # Record a problem and fetch it back
+    # Verify automatic 12-problem seed (4 easy, 4 medium, 4 hard)
+    seeded = client.get("/problems").json()
+    assert seeded["count"] == 12
+    assert client.get("/problems?difficulty=easy").json()["count"] == 4
+    assert client.get("/problems?difficulty=medium").json()["count"] == 4
+    assert client.get("/problems?difficulty=hard").json()["count"] == 4
+
+    # Record an additional problem and fetch it back
     p_res = client.post(
         "/problems",
         json={
@@ -89,4 +96,4 @@ def test_student_model_cognitive_and_auth():
     )
     assert p_res.status_code == 201
     listed = client.get("/problems").json()
-    assert listed["count"] == 1
+    assert listed["count"] == 13

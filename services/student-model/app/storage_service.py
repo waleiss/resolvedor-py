@@ -9,6 +9,103 @@ from pymongo.errors import ConnectionFailure, DuplicateKeyError, PyMongoError
 
 load_dotenv()
 
+DEFAULT_PROBLEMS: List[Dict[str, Any]] = [
+    # ===== FÁCIL (4) =====
+    {
+        "_id": "seed_easy_01",
+        "description": "Dedução Direta com Modus Ponens",
+        "sentences": ["p → q", "p"],
+        "conclusion": "q",
+        "difficulty": "easy",
+    },
+    {
+        "_id": "seed_easy_02",
+        "description": "Negação do Consequente com Modus Tollens",
+        "sentences": ["p → q", "¬q"],
+        "conclusion": "¬p",
+        "difficulty": "easy",
+    },
+    {
+        "_id": "seed_easy_03",
+        "description": "Eliminação com Silogismo Disjuntivo",
+        "sentences": ["p ∨ q", "¬p"],
+        "conclusion": "q",
+        "difficulty": "easy",
+    },
+    {
+        "_id": "seed_easy_04",
+        "description": "Falácia da Afirmação do Consequente (Teste Semântico / Contraexemplo)",
+        "sentences": ["p → q", "q"],
+        "conclusion": "p",
+        "difficulty": "easy",
+    },
+    # ===== MÉDIO (4) =====
+    {
+        "_id": "seed_medium_01",
+        "description": "Encadeamento com Silogismo Hipotético e Modus Ponens",
+        "sentences": ["p → q", "q → r", "p"],
+        "conclusion": "r",
+        "difficulty": "medium",
+    },
+    {
+        "_id": "seed_medium_02",
+        "description": "Refutação com Modus Tollens e Silogismo Disjuntivo",
+        "sentences": ["p ∨ q", "p → r", "¬r"],
+        "conclusion": "q",
+        "difficulty": "medium",
+    },
+    {
+        "_id": "seed_medium_03",
+        "description": "Simplificação, Modus Ponens e Conjunção",
+        "sentences": ["p ∧ q", "p → r"],
+        "conclusion": "r ∧ q",
+        "difficulty": "medium",
+    },
+    {
+        "_id": "seed_medium_04",
+        "description": "Falácia da Negação do Antecedente (Teste Semântico / Contraexemplo)",
+        "sentences": ["p → q", "¬p"],
+        "conclusion": "¬q",
+        "difficulty": "medium",
+    },
+    # ===== DIFÍCIL (4) =====
+    {
+        "_id": "seed_hard_01",
+        "description": "Cadeia Dedutiva Completa (Slide 11)",
+        "sentences": ["A → B", "B → C", "C → D", "¬D", "A ∨ E"],
+        "conclusion": "E",
+        "difficulty": "hard",
+    },
+    {
+        "_id": "seed_hard_02",
+        "description": "Inferência com Conjunção: Toddler → Girl (Slide 16)",
+        "sentences": [
+            "Toddler",
+            "Toddler → Child",
+            "(Child ∧ Male) → Boy",
+            "Infant → Child",
+            "(Child ∧ Female) → Girl",
+            "Female",
+        ],
+        "conclusion": "Girl",
+        "difficulty": "hard",
+    },
+    {
+        "_id": "seed_hard_03",
+        "description": "Teoria Musical e Fluidez (Slide 20)",
+        "sentences": ["(p ∧ q) → s", "r → (p ∧ q)", "r"],
+        "conclusion": "q ∨ s",
+        "difficulty": "hard",
+    },
+    {
+        "_id": "seed_hard_04",
+        "description": "Leis de De Morgan, Modus Tollens e Silogismo Disjuntivo",
+        "sentences": ["¬(p ∨ q)", "r → p", "r ∨ s"],
+        "conclusion": "s",
+        "difficulty": "hard",
+    },
+]
+
 
 class StorageService:
     """Owns MongoDB persistence for users, problems, interactions, and experiments."""
@@ -36,6 +133,24 @@ class StorageService:
         self.problems_collection.create_index([("difficulty", 1)])
         self.users_collection.create_index([("email", 1)], unique=True)
         self.interactions_collection.create_index([("user_id", 1), ("timestamp", DESCENDING)])
+        self.seed_default_problems_if_empty()
+
+    def seed_default_problems_if_empty(self) -> int:
+        """Populates the problems collection with 12 default problems on first run."""
+        try:
+            if self.problems_collection.count_documents({}) > 0:
+                return 0
+            base_ts = datetime.now()
+            docs = []
+            for idx, item in enumerate(DEFAULT_PROBLEMS):
+                # Descending order keeps seed_easy_01 first when sorted by created_at DESC
+                created = base_ts.replace(microsecond=max(0, 900000 - idx * 1000)).isoformat()
+                docs.append({**item, "created_at": created})
+            self.problems_collection.insert_many(docs)
+            return len(docs)
+        except Exception as err:
+            print(f"[StorageService] Aviso ao popular banco de problemas inicial: {err}")
+            return 0
 
     # ========== EXPERIMENTS ==========
 
